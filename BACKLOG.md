@@ -8,12 +8,12 @@
 
 | Metric | Status |
 | :--- | :--- |
-| **Current Live Release** | **`v1.0.1`** (Google Apps Script Build `@163`, deployment `AKfycbx4........wRCA`) |
-| **Total Tracked Tasks** | **47 Tasks** (42 Shipped Production Deliverables + 5 Prioritized Sprint Backlog Tasks) |
-| **Completed & Shipped (`[DONE]`)** | **42 Tasks (89.4%)** |
+| **Current Live Release** | **`v1.1.0`** (Google Apps Script Build `@172`, deployment `AKfycbx4........wRCA`) |
+| **Total Tracked Tasks** | **52 Tasks** (47 Shipped Production Deliverables + 5 Prioritized Sprint Backlog Tasks) |
+| **Completed & Shipped (`[DONE]`)** | **47 Tasks (90.4%)** |
 | **Active In-Flight (`[IN PROGRESS]`)** | **0 Tasks** |
 | **Prioritized Backlog (`[BACKLOG]`)** | **5 Tasks (`INT-1`, `SEC-2`, `DIV-1`, `OPS-2`, `LOC-1`)** |
-| **Current Sprint Focus** | **Sprint Backlog Prioritization & Technical Decomposition (`INT-1`, `SEC-2`, `DIV-1`, `OPS-2`, `LOC-1`) synchronized with ClickUp (`1200460000065096`).** |
+| **Current Sprint Focus** | **Decoupled Headless Portal & Google Identity Services Shipped. Ready for next sprint (`INT-1`, `SEC-2`, `DIV-1`).** |
 
 ---
 
@@ -21,6 +21,7 @@
 
 | Task ID | Domain | Title & Description | Target Agents | Shipped Release | Date Completed |
 | :---: | :---: | :--- | :---: | :---: | :---: |
+| **`AUTH-1`–`AUTH-5`** | Authentication & Architecture | **Decoupled Headless Member Portal with Google Identity Services (GIS)**: Decoupled member portal onto GitHub Pages (`https://delinktech.github.io/brightlife/`) powered by a headless Apps Script API gateway (`doPost`). Cryptographically validates RS256 Google ID tokens (`verifyGoogleIdToken_`), completely eliminating mobile third-party cookie blocking and unverified app warnings. Enforced Zero-IDOR identity isolation, fail-closed auth gating (`auth-gate-active`), client transport shim (`ApiClient`), automated CI/CD deployment strictly from `master`, and instant redirect for legacy `/dashboard/` bookmarks. | `@fixer`, `@sentinel`, `@designer`, `@shipper` | **`v1.1.0`** (`@172`) | 2026-11-28 |
 | **`SET-2`** | Configuration & Policy | **Workbook Constants Synchronization for Statement Schedule & Notification Policy**: Added canonical `Notification Setting Parameter` table (`Auto Statement Day`, `Auto Monthly Statements`, `Auto Email Receipts`, `Notification Bcc Email`) to the `Constants` sheet in the Google Sheets workbook. Implemented bi-directional synchronization between the `Constants` sheet and Google Apps Script `PropertiesService` so statement schedule configurations (`autoStatementDay`, etc.) are directly visible, auditable, and editable inside the spreadsheet while preserving fast background execution for time-driven triggers. | `@fixer`, `@sentinel`, `@shipper` | **`v152`** (`@153` / `@159`) | 2026-11-27 |
 | **`UI-8`** | UI/UX & Layout Resilience | **Executive & Member Dashboard Responsive Layout Hardening & Subview Isolation**: Resolved critical single-page DOM bleeding defect in `Home.html` by eliminating rogue stray tag, establishing strict mutual encapsulation between Overview, Analytics, and Reports subviews so switching to Reports hides Analytics & Overview cleanly without leaking into Contributions or Members; eliminated multi-canvas blowout in Chama Asset Allocation donut by wrapping alternating canvases in isolated containers (`#wrapper-assetAllocationChart`, `#wrapper-accountBalanceChart`, `#wrapper-capitalMixChart`) with strict inline `style.display = 'none'` and `.hidden` enforcement, preventing Chart.js constructor inline styles from displaying both canvases simultaneously in flex rows; added automatic `.resize()` on mode toggle; introduced responsive typography scaling (`text-base sm:text-lg md:text-xl font-bold truncate`) and tooltip `title` precision wrappers across Cash Position and Reports KPI cards; stabilized Actuarial Telemetry micro-strip on mobile/tablet viewports; and converted Portfolio Snapshot to stacked labeled rows. | `@designer`, `@sentinel`, `@shipper` | **`v151`** (`@152` / `@158`) | 2026-11-27 |
 | **`ANA-1`** | Financial Intelligence & Actuarial UX | **Executive & Member Dashboard Financial Intelligence, Actuarial Ratios & Visual Taxonomy**: Implemented Member Portal financial intelligence in `MyFinancials.html` & `personal.service.js` (Free vs Encumbered Savings decomposition, dynamic borrowing capacity with delinquency lockout, Rule 5.2 dual-stream dividend routing, credit standing tier badges with deposit streak counter, active loan maturity countdowns with 1-click `openPrintLoanStatement`) and Executive Overview actuarial metrics in `Home.html` & `dashboard.service.js` (Capital Deployment Ratio with SASRA 85% ceiling, PAR 30 vs PAR 90+ split with loan loss provisioning coverage, Return on Equity, Return on Assets, Liquidity Coverage $\ge 15\%$, 5-tier SASRA Credit Quality Donut, and Chama Asset Allocation Donut). | `@fixer`, `@designer`, `@sentinel` | **`v149`** (`@150` / `@156`) | 2026-11-25 |
