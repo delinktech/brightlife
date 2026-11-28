@@ -7,7 +7,7 @@ This document is the standard operating procedure (SOP) for testing and deployin
 ## 1. System Architecture: Decoupled Headless Model
 
 Brightlife SHG uses a **decoupled architecture**:
-1. **Frontend**: Static Single Page Application (SPA) hosted on GitHub Pages (`https://delinktech.github.io/dashboard/`) or tested locally on `http://localhost:8088/`.
+1. **Frontend**: Static Single Page Application (SPA) hosted on GitHub Pages (`https://delinktech.github.io/brightlife/`) or tested locally on `http://localhost:8088/`.
    - Built with Tailwind CSS, Chart.js, and Google Identity Services (GIS).
    - Authenticates members using Google One-Tap / Google Sign-In button (`accounts.google.com/gsi/client`).
    - Uses `ApiClient` to send CORS-safelisted HTTP `POST` requests passing the Google OAuth ID Token (JWT).
@@ -23,7 +23,7 @@ Brightlife SHG uses a **decoupled architecture**:
 
 | Component | Staging / Local Dev | Production |
 | :--- | :--- | :--- |
-| **Frontend URL** | `http://localhost:8088/` | `https://delinktech.github.io/dashboard/` |
+| **Frontend URL** | `http://localhost:8088/` | `https://delinktech.github.io/brightlife/` |
 | **Google Client ID** | `961631543108-en4e2seqgq8tkk0fs0ehl9hmsqr0itpr.apps.googleusercontent.com` | Same (Unified OAuth Client) |
 | **Authorized JS Origins** | `http://localhost:8088`, `http://127.0.0.1:8088` | `https://delinktech.github.io` |
 | **Apps Script Deployment** | `AKfycbwhg7ua3NEVMbXNkkJzHyo1j5UsizL0Zme6GPYGHLW7JPoR0Jg7GiRRlajzNc8bphieoA` | `AKfycbx4NBY3rdhsCAJljxlTw3dQRGpxXTHOXUWLnaJzoscRLJWWo-uPoX4J-S75HtLFB0wRCA` |
@@ -66,13 +66,14 @@ Recompile the single-file portal bundle:
 ```bash
 node scripts/build-static-portal.js
 ```
+This compiles directly into `index.html` at the repository root (and generates a seamless redirect in `dashboard/index.html` for existing member bookmarks).
+
 To deploy to GitHub Pages:
-- Copy the compiled bundle to `dashboard/index.html` (or your GitHub Pages source branch).
-- Commit and push to git:
+- Commit and push to `master`:
   ```bash
   git add .
   git commit -m "chore(release): deploy vX.X.X to GitHub Pages"
-  git push origin <branch>
+  git push origin master
   ```
 
 ---

@@ -438,12 +438,12 @@ it("Verifies no Google Cloud client secrets or private keys are exposed in clien
   }
 });
 
-it("Verifies standalone preview bundle (preview/index.html) contains no exposed secrets or private keys", () => {
-  const previewPath = path.join(__dirname, "..", "preview", "index.html");
-  if (fs.existsSync(previewPath)) {
-    const previewContent = fs.readFileSync(previewPath, "utf8");
-    assert.strictEqual(/-----BEGIN PRIVATE KEY-----/.test(previewContent), false, "Private key in preview bundle");
-    assert.strictEqual(/client_secret\s*[:=]\s*["'][^"']+["']/i.test(previewContent), false, "Client secret in preview bundle");
+it("Verifies standalone portal bundle (index.html) contains no exposed secrets or private keys", () => {
+  const rootPortalPath = path.join(__dirname, "..", "index.html");
+  if (fs.existsSync(rootPortalPath)) {
+    const portalContent = fs.readFileSync(rootPortalPath, "utf8");
+    assert.strictEqual(/-----BEGIN PRIVATE KEY-----/.test(portalContent), false, "Private key in portal bundle");
+    assert.strictEqual(/client_secret\s*[:=]\s*["'][^"']+["']/i.test(portalContent), false, "Client secret in portal bundle");
   }
 });
 

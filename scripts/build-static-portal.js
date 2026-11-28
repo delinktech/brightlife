@@ -1,6 +1,7 @@
 /**
  * Compiles the Brightlife SHG modular HTML views and scripts into a single
- * standalone static HTML application for local preview and GitHub Pages deployment.
+ * standalone static HTML application at the root `index.html` for GitHub Pages deployment
+ * and local preview.
  */
 
 const fs = require("fs");
@@ -40,44 +41,36 @@ function resolveInclude(match, includeName) {
 // Replace all <?!= include('...'); ?> tags
 const compiledHtml = indexContent.replace(/<\?!=\s*include\(([^)]+)\);\s*\?>/g, resolveInclude);
 
-// Output to preview/index.html
-const previewDir = path.join(rootDir, "preview");
-if (!fs.existsSync(previewDir)) {
-  fs.mkdirSync(previewDir, { recursive: true });
-}
+// 1. Output directly to root index.html (Main production portal)
+const rootIndexPath = path.join(rootDir, "index.html");
+fs.writeFileSync(rootIndexPath, compiledHtml, "utf8");
 
-const previewIndexPath = path.join(previewDir, "index.html");
-fs.writeFileSync(previewIndexPath, compiledHtml, "utf8");
-
-// Also output to root preview.html for easy double-clicking
-const previewRootPath = path.join(rootDir, "preview.html");
-fs.writeFileSync(previewRootPath, compiledHtml, "utf8");
-
-// Output to dashboard/index.html for GitHub Pages production/staging path
+// 2. Output backward-compatible redirect at dashboard/index.html
 const dashboardDir = path.join(rootDir, "dashboard");
 if (!fs.existsSync(dashboardDir)) {
   fs.mkdirSync(dashboardDir, { recursive: true });
 }
-const dashboardIndexPath = path.join(dashboardDir, "index.html");
-fs.writeFileSync(dashboardIndexPath, compiledHtml, "utf8");
+const dashboardRedirectHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="refresh" content="0; url=../">
+  <title>Redirecting to Brightlife Portal...</title>
+  <script>window.location.replace("../");</script>
+</head>
+<body style="background:#0F2A44;color:#f8fafc;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+  <p>Redirecting to Brightlife Portal... <a href="../" style="color:#38bdf8;">Click here if not redirected</a></p>
+</body>
+</html>
+`;
+fs.writeFileSync(path.join(dashboardDir, "index.html"), dashboardRedirectHtml, "utf8");
 
-// Output to staging/index.html for isolated staging testing
-const stagingDir = path.join(rootDir, "staging");
-if (!fs.existsSync(stagingDir)) {
-  fs.mkdirSync(stagingDir, { recursive: true });
+// 3. Ensure .nojekyll exists in root to bypass Jekyll on GitHub Pages
+const nojekyllPath = path.join(rootDir, ".nojekyll");
+if (!fs.existsSync(nojekyllPath)) {
+  fs.writeFileSync(nojekyllPath, "", "utf8");
 }
-const stagingIndexPath = path.join(stagingDir, "index.html");
-fs.writeFileSync(stagingIndexPath, compiledHtml, "utf8");
-
-// Ensure .nojekyll exists across deployment directories to bypass Jekyll on GitHub Pages
-[rootDir, dashboardDir, stagingDir].forEach(dir => {
-  const nojekyllPath = path.join(dir, ".nojekyll");
-  if (!fs.existsSync(nojekyllPath)) {
-    fs.writeFileSync(nojekyllPath, "", "utf8");
-  }
-});
 
 console.log(`[BUILD SUCCESS] Static portal compiled successfully!`);
-console.log(`  - Local Preview: ${previewIndexPath} (${(compiledHtml.length / 1024).toFixed(1)} KB)`);
-console.log(`  - GitHub Pages Dashboard: ${dashboardIndexPath}`);
-console.log(`  - GitHub Pages Staging: ${stagingIndexPath}`);
+console.log(`  - Root Portal: ${rootIndexPath} (${(compiledHtml.length / 1024).toFixed(1)} KB)`);
+console.log(`  - Dashboard Bookmark Redirect: ${path.join(dashboardDir, "index.html")}`);

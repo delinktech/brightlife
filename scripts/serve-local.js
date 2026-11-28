@@ -1,6 +1,6 @@
 /**
  * Lightweight local development server for Brightlife SHG Portal.
- * Serves the compiled static portal on port 8088.
+ * Serves the compiled static portal on port 8088 directly from root index.html.
  */
 
 const http = require("http");
@@ -8,8 +8,8 @@ const fs = require("fs");
 const path = require("path");
 
 const PORT = 8088;
-const PREVIEW_DIR = path.join(__dirname, "..", "preview");
-const INDEX_FILE = path.join(PREVIEW_DIR, "index.html");
+const ROOT_DIR = path.join(__dirname, "..");
+const INDEX_FILE = path.join(ROOT_DIR, "index.html");
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -31,7 +31,7 @@ const server = http.createServer((req, res) => {
     safeUrl = "/index.html";
   }
 
-  let filePath = path.join(PREVIEW_DIR, safeUrl);
+  let filePath = path.join(ROOT_DIR, safeUrl);
 
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = INDEX_FILE;
@@ -53,5 +53,5 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`[BRIGHTLIFE LOCAL SERVER] Running at http://localhost:${PORT}/ and http://127.0.0.1:${PORT}/`);
-  console.log(`[TARGET] Serving compiled portal from: ${PREVIEW_DIR}`);
+  console.log(`[TARGET] Serving portal from: ${INDEX_FILE}`);
 });
