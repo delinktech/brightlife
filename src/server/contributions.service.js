@@ -251,17 +251,35 @@ function updateContributionStatus(params) {
   const headers = values[0];
   const col = getHeaderMap_(headers);
 
+  if (col["Status"] === undefined) {
+    return { success: false, error: "Contributions sheet is missing the 'Status' column." };
+  }
+
   let targetRow = -1;
-  if (tid && col["Transaction ID"] !== undefined) {
-    for (let r = 1; r < values.length; r++) {
-      if (String(values[r][col["Transaction ID"]] || "").trim() === tid) {
-        targetRow = r + 1;
-        break;
-      }
+  const hasValidRowNumber = Number.isInteger(rowNumber) && rowNumber > 1 && rowNumber <= values.length;
+  if (hasValidRowNumber) {
+    const rowTid = col["Transaction ID"] !== undefined ? String(values[rowNumber - 1][col["Transaction ID"]] || "").trim() : "";
+    if (!tid || col["Transaction ID"] === undefined || rowTid === tid) {
+      targetRow = rowNumber;
     }
   }
 
-  if (targetRow === -1 && rowNumber > 1 && rowNumber <= values.length) {
+  if (targetRow === -1 && tid && col["Transaction ID"] !== undefined) {
+    let firstMatch = -1;
+    for (let r = 1; r < values.length; r++) {
+      if (String(values[r][col["Transaction ID"]] || "").trim() === tid) {
+        if (firstMatch === -1) firstMatch = r + 1;
+        const rStatus = String(values[r][col["Status"]] || "").trim();
+        if (rStatus === "Pending") {
+          targetRow = r + 1;
+          break;
+        }
+      }
+    }
+    if (targetRow === -1) targetRow = firstMatch;
+  }
+
+  if (targetRow === -1 && hasValidRowNumber) {
     targetRow = rowNumber;
   }
 
@@ -269,16 +287,16 @@ function updateContributionStatus(params) {
     return { success: false, error: "Transaction record not found." };
   }
 
-  if (col["Status"] !== undefined) {
-    sheet.getRange(targetRow, col["Status"] + 1).setValue(newStatus);
-  }
+  sheet.getRange(targetRow, col["Status"] + 1).setValue(newStatus);
   if (col["Verified By"] !== undefined) {
     sheet.getRange(targetRow, col["Verified By"] + 1).setValue(session.email || "Treasurer");
   }
+  SpreadsheetApp.flush();
 
   // If this contribution is a Loan Repayment, also update the Loan Repayments sheet and credit the loan!
   try {
-    const isLoanRepayment = String(values[targetRow - 1][col["Type"]] || "") === "Loan Repayment";
+    const typeCol = col["Transaction Type"] !== undefined ? col["Transaction Type"] : col["Type"];
+    const isLoanRepayment = typeCol !== undefined && String(values[targetRow - 1][typeCol] || "").trim() === "Loan Repayment";
     const paymentAmount = Number(values[targetRow - 1][col["Amount"]]) || 0;
     const paymentMid = col["Member ID"] !== undefined ? String(values[targetRow - 1][col["Member ID"]] || "").trim() : "";
 

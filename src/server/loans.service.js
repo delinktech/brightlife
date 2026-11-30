@@ -671,21 +671,28 @@ function updateLoanRepaymentStatus(params) {
       const repDate = repCol["Payment Date"] !== undefined ? new Date(repVals[repRow - 1][repCol["Payment Date"]]) : null;
 
       let matchedRow = -1;
-      // 1. First priority: match by Transaction ID / Receipt
+      // 1. First priority: match by Transaction ID / Receipt (preferring Pending rows if duplicate IDs exist)
       if (repTid && cCol["Transaction ID"] !== undefined) {
+        let firstTidMatch = -1;
         for (let cr = 1; cr < cVals.length; cr++) {
           if (String(cVals[cr][cCol["Transaction ID"]] || "").trim() === repTid) {
-            matchedRow = cr + 1;
-            break;
+            if (firstTidMatch === -1) firstTidMatch = cr + 1;
+            const cStatus = cCol["Status"] !== undefined ? String(cVals[cr][cCol["Status"]] || "").trim() : "";
+            if (newStatus === "Approved" && cStatus === "Pending") {
+              matchedRow = cr + 1;
+              break;
+            }
           }
         }
+        if (matchedRow === -1) matchedRow = firstTidMatch;
       }
 
       // 2. Second priority: match by Member ID, Type == 'Loan Repayment', Amount, and Status == 'Pending' (closest row)
       if (matchedRow === -1) {
+        const cTypeCol = cCol["Transaction Type"] !== undefined ? cCol["Transaction Type"] : cCol["Type"];
         for (let cr = cVals.length - 1; cr >= 1; cr--) {
           const cMid = cCol["Member ID"] !== undefined ? String(cVals[cr][cCol["Member ID"]] || "").trim().toLowerCase() : "";
-          const cType = String(cVals[cr][cCol["Type"]] || "");
+          const cType = cTypeCol !== undefined ? String(cVals[cr][cTypeCol] || "").trim() : "";
           const cAmt = Number(cVals[cr][cCol["Amount"]]) || 0;
           const cStatus = cCol["Status"] !== undefined ? String(cVals[cr][cCol["Status"]] || "").trim() : "";
 
@@ -704,6 +711,7 @@ function updateLoanRepaymentStatus(params) {
       if (matchedRow !== -1) {
         if (cCol["Status"] !== undefined) cSheet.getRange(matchedRow, cCol["Status"] + 1).setValue(newStatus);
         if (cCol["Verified By"] !== undefined) cSheet.getRange(matchedRow, cCol["Verified By"] + 1).setValue(session.email || "Treasurer");
+        SpreadsheetApp.flush();
       }
     }
   } catch (cSyncErr) {
