@@ -142,12 +142,35 @@ function getPersonalFinancialsData() {
             totalPersonalContributionsSum += amt;
             personalContributions.push({
               date: formatDateValue_(rawDate, tz),
+              rawDate: rawDate,
+              timestamp: parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate.getTime() : 0,
               amount: amt,
               amountFormatted: formatCurrency_(amt),
-              mode: row[col["Payment Mode"]] || row[col["Deposit Channel"]] || "",
-              tid: row[col["Transaction ID"]] || "",
-              type: row[col["Type"]] || row[col["Transaction Type"]] || "Monthly Contribution",
+              mode: (col["Payment Mode"] !== undefined && row[col["Payment Mode"]]) ||
+                (col["Deposit Channel"] !== undefined && row[col["Deposit Channel"]]) ||
+                (col["Channel"] !== undefined && row[col["Channel"]]) ||
+                (col["Mode"] !== undefined && row[col["Mode"]]) ||
+                "",
+              tid: (col["Transaction ID"] !== undefined && row[col["Transaction ID"]]) ||
+                (col["Transaction Id"] !== undefined && row[col["Transaction Id"]]) ||
+                (col["Ref"] !== undefined && row[col["Ref"]]) ||
+                (col["Receipt No"] !== undefined && row[col["Receipt No"]]) ||
+                "",
+              type: (col["Type"] !== undefined && row[col["Type"]]) ||
+                (col["Transaction Type"] !== undefined && row[col["Transaction Type"]]) ||
+                "Monthly Contribution",
               status: col["Status"] !== undefined ? row[col["Status"]] : "Approved",
+              loanId: (col["Loan ID"] !== undefined && row[col["Loan ID"]]) ||
+                (col["Loan id"] !== undefined && row[col["Loan id"]]) ||
+                "",
+              notes: (col["Notes"] !== undefined && row[col["Notes"]]) ||
+                (col["Remarks"] !== undefined && row[col["Remarks"]]) ||
+                (col["Comment"] !== undefined && row[col["Comment"]]) ||
+                "",
+              principalPaid: col["Principal Paid"] !== undefined ? (Number(row[col["Principal Paid"]]) || 0) : (col["Principal"] !== undefined ? (Number(row[col["Principal"]]) || 0) : 0),
+              interestPaid: col["Interest Paid"] !== undefined ? (Number(row[col["Interest Paid"]]) || 0) : (col["Interest"] !== undefined ? (Number(row[col["Interest"]]) || 0) : 0),
+              feePaid: col["Fee Paid"] !== undefined ? (Number(row[col["Fee Paid"]]) || 0) : (col["Fee"] !== undefined ? (Number(row[col["Fee"]]) || 0) : 0),
+              balanceRemaining: col["Balance Remaining"] !== undefined ? (Number(row[col["Balance Remaining"]]) || 0) : (col["Balance"] !== undefined ? (Number(row[col["Balance"]]) || 0) : 0),
             });
           }
         }
@@ -407,6 +430,235 @@ function getPersonalFinancialsData() {
       }
     }
 
+    // Active loans and loan presence flags
+    const activeLoans = personalLoans.filter(function (l) {
+      const stat = String(l.status || "").toLowerCase();
+      return (stat === "active" || (Number(l.balance) || 0) > 0) && stat !== "rejected" && stat !== "settled" && stat !== "cancelled";
+    });
+    let hasLoans = personalLoans.length > 0;
+
+    // 5b. Fetch Personal Loan Repayments Sub-ledger (SHEETS.LOAN_REPAYMENTS)
+    const personalLoanRepayments = [];
+    try {
+      const repSheet = typeof getSheetByNameInsensitive_ === "function"
+        ? getSheetByNameInsensitive_(ss, SHEETS.LOAN_REPAYMENTS)
+        : ss.getSheetByName(SHEETS.LOAN_REPAYMENTS);
+
+      if (repSheet && repSheet.getLastRow() > 1) {
+        const repValues = typeof getSheetValuesCached_ === "function"
+          ? getSheetValuesCached_(ss, repSheet)
+          : repSheet.getDataRange().getValues();
+
+        if (repValues && repValues.length > 1) {
+          const repCol = getHeaderMap_(repValues[0]);
+          const rPidCol = repCol["Payment ID"] !== undefined ? repCol["Payment ID"] : repCol["Payment Id"];
+          const rLidCol = repCol["Loan ID"] !== undefined ? repCol["Loan ID"] : repCol["Loan id"];
+          const rDateCol = repCol["Payment Date"] !== undefined ? repCol["Payment Date"] : (repCol["Date"] !== undefined ? repCol["Date"] : repCol["Payment date"]);
+          const rMidCol = repCol["Member ID"] !== undefined ? repCol["Member ID"] : (repCol["Member id"] !== undefined ? repCol["Member id"] : repCol["member id"]);
+          const rNameCol = repCol["Borrower Name"] !== undefined ? repCol["Borrower Name"] : (repCol["Borrower"] !== undefined ? repCol["Borrower"] : repCol["Member Name"]);
+          const rTotCol = repCol["Total Paid"] !== undefined ? repCol["Total Paid"] : (repCol["Amount"] !== undefined ? repCol["Amount"] : repCol["Total Amount"]);
+          const rPrinCol = repCol["Principal Paid"] !== undefined ? repCol["Principal Paid"] : (repCol["Principal"] !== undefined ? repCol["Principal"] : repCol["Principal Portion"]);
+          const rIntCol = repCol["Interest Paid"] !== undefined ? repCol["Interest Paid"] : (repCol["Interest"] !== undefined ? repCol["Interest"] : repCol["Interest Portion"]);
+          const rFeeCol = repCol["Fee Paid"] !== undefined ? repCol["Fee Paid"] : (repCol["Transaction Fee"] !== undefined ? repCol["Transaction Fee"] : repCol["Fee"]);
+          const rModeCol = repCol["Payment Mode"] !== undefined ? repCol["Payment Mode"] : (repCol["Deposit Channel"] !== undefined ? repCol["Deposit Channel"] : (repCol["Channel"] !== undefined ? repCol["Channel"] : repCol["Mode"]));
+          const rTidCol = repCol["Transaction ID"] !== undefined ? repCol["Transaction ID"] : (repCol["Transaction Id"] !== undefined ? repCol["Transaction Id"] : (repCol["Ref"] !== undefined ? repCol["Ref"] : repCol["Receipt No"]));
+          const rBalCol = repCol["Balance Remaining"] !== undefined ? repCol["Balance Remaining"] : (repCol["Balance"] !== undefined ? repCol["Balance"] : repCol["Remaining Balance"]);
+          const rStatCol = repCol["Status"] !== undefined ? repCol["Status"] : repCol["Payment Status"];
+          const rNotesCol = repCol["Notes"] !== undefined ? repCol["Notes"] : (repCol["Remarks"] !== undefined ? repCol["Remarks"] : repCol["Comment"]);
+
+          const myLoanIdMap = {};
+          personalLoans.forEach(function (l) {
+            if (l.id) myLoanIdMap[String(l.id).trim().toLowerCase()] = true;
+          });
+
+          const cMemberIdLower = resolvedMemberId.toLowerCase();
+          const cMemberNameLower = resolvedMemberName.toLowerCase();
+
+          for (let r = 1; r < repValues.length; r++) {
+            const row = repValues[r];
+            const rowLoanId = rLidCol !== undefined ? String(row[rLidCol] || "").trim() : "";
+            const rowMid = rMidCol !== undefined ? String(row[rMidCol] || "").trim().toLowerCase() : "";
+            const rowBorrower = rNameCol !== undefined ? String(row[rNameCol] || "").trim().toLowerCase() : "";
+
+            const matchLoanId = rowLoanId && Boolean(myLoanIdMap[rowLoanId.toLowerCase()]);
+            const matchMid = cMemberIdLower && rowMid && rowMid === cMemberIdLower;
+            const matchName = cMemberNameLower && rowBorrower && !rowMid && (
+              rowBorrower === cMemberNameLower ||
+              cMemberNameLower.indexOf(rowBorrower) !== -1 ||
+              rowBorrower.indexOf(cMemberNameLower) !== -1
+            );
+
+            if (matchLoanId || matchMid || matchName) {
+              const rawDate = rDateCol !== undefined ? row[rDateCol] : null;
+              const parsedDate = rawDate instanceof Date ? rawDate : parsePersonalDate_(rawDate);
+              const totalPaid = rTotCol !== undefined ? (Number(row[rTotCol]) || 0) : 0;
+              const principalPaid = rPrinCol !== undefined ? (Number(row[rPrinCol]) || 0) : 0;
+              const interestPaid = rIntCol !== undefined ? (Number(row[rIntCol]) || 0) : 0;
+              const feePaid = rFeeCol !== undefined ? (Number(row[rFeeCol]) || 0) : 0;
+              const balanceRemaining = rBalCol !== undefined ? (Number(row[rBalCol]) || 0) : 0;
+              const statusVal = rStatCol !== undefined ? String(row[rStatCol] || "Approved").trim() : "Approved";
+              const tidVal = rTidCol !== undefined ? String(row[rTidCol] || "").trim() : "";
+              const modeVal = rModeCol !== undefined ? String(row[rModeCol] || "Equity Bank").trim() : "Equity Bank";
+              const notesVal = rNotesCol !== undefined ? String(row[rNotesCol] || "").trim() : "";
+              const paymentIdVal = rPidCol !== undefined ? String(row[rPidCol] || "").trim() : "";
+
+              personalLoanRepayments.push({
+                paymentId: paymentIdVal,
+                loanId: rowLoanId,
+                date: formatDateValue_(rawDate, tz),
+                timestamp: parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate.getTime() : 0,
+                tid: tidVal,
+                reference: tidVal,
+                mode: modeVal,
+                channel: modeVal,
+                principalPaid: principalPaid,
+                principalPaidFormatted: formatCurrency_(principalPaid),
+                interestPaid: interestPaid,
+                interestPaidFormatted: formatCurrency_(interestPaid),
+                feePaid: feePaid,
+                feePaidFormatted: formatCurrency_(feePaid),
+                totalPaid: totalPaid,
+                totalPaidFormatted: formatCurrency_(totalPaid),
+                balanceRemaining: balanceRemaining,
+                balanceRemainingFormatted: formatCurrency_(balanceRemaining),
+                status: statusVal,
+                notes: notesVal,
+              });
+            }
+          }
+        }
+      }
+    } catch (repErr) {
+      console.error("Personal loan repayments error: " + repErr.message);
+    }
+
+    // Also collect repayments recorded in SHEETS.CONTRIBUTIONS where Type === "Loan Repayment"
+    // Avoiding duplicate entries if any exist with the same TID/Ref and Date
+    const existingRepaymentKeys = new Set();
+    personalLoanRepayments.forEach(function (r) {
+      const tid = String(r.tid || r.reference || "").trim().toLowerCase();
+      const date = String(r.date || "").trim();
+      if (tid && tid !== "—" && tid !== "-" && tid !== "n/a") {
+        existingRepaymentKeys.add(tid + "::" + date);
+        existingRepaymentKeys.add(tid);
+      } else if (date) {
+        existingRepaymentKeys.add("notid::" + date + "::" + (Number(r.totalPaid) || 0));
+      }
+    });
+
+    for (let cIdx = 0; cIdx < personalContributions.length; cIdx++) {
+      const c = personalContributions[cIdx];
+      const typeStr = String(c.type || "").trim().toLowerCase();
+      const isLoanRepayment =
+        typeStr === "loan repayment" ||
+        typeStr === "loan repayments" ||
+        typeStr === "loan_repayment" ||
+        typeStr.indexOf("loan repay") !== -1;
+
+      if (!isLoanRepayment) continue;
+
+      const cTid = String(c.tid || "").trim();
+      const cTidLower = cTid.toLowerCase();
+      const cDate = String(c.date || "").trim();
+      const hasTid = Boolean(cTid && cTid !== "—" && cTid !== "-" && cTidLower !== "n/a");
+
+      const isDuplicate = hasTid
+        ? (existingRepaymentKeys.has(cTidLower + "::" + cDate) || existingRepaymentKeys.has(cTidLower))
+        : (cDate ? existingRepaymentKeys.has("notid::" + cDate + "::" + (Number(c.amount) || 0)) : false);
+
+      if (isDuplicate) continue;
+
+      // Mark as seen to prevent duplicate within contributions
+      if (hasTid) {
+        existingRepaymentKeys.add(cTidLower + "::" + cDate);
+        existingRepaymentKeys.add(cTidLower);
+      } else if (cDate) {
+        existingRepaymentKeys.add("notid::" + cDate + "::" + (Number(c.amount) || 0));
+      }
+
+      // Associate with member's loan ID (if known, or from personal loans, or "General Loan Repayment" / active loan ID)
+      let matchedLoanId = "";
+      if (c.loanId && String(c.loanId).trim()) {
+        matchedLoanId = String(c.loanId).trim();
+      }
+
+      if (!matchedLoanId && c.notes) {
+        const notesStr = String(c.notes);
+        for (let pl = 0; pl < personalLoans.length; pl++) {
+          if (personalLoans[pl].id && notesStr.indexOf(personalLoans[pl].id) !== -1) {
+            matchedLoanId = personalLoans[pl].id;
+            break;
+          }
+        }
+      }
+
+      if (!matchedLoanId) {
+        if (activeLoans && activeLoans.length > 0 && activeLoans[0].id) {
+          matchedLoanId = activeLoans[0].id;
+        } else if (personalLoans && personalLoans.length > 0 && personalLoans[0].id) {
+          matchedLoanId = personalLoans[0].id;
+        } else {
+          matchedLoanId = "General Loan Repayment";
+        }
+      }
+
+      let matchedLoan = null;
+      for (let pl = 0; pl < personalLoans.length; pl++) {
+        if (personalLoans[pl].id && String(personalLoans[pl].id).trim().toLowerCase() === matchedLoanId.toLowerCase()) {
+          matchedLoan = personalLoans[pl];
+          break;
+        }
+      }
+
+      const totalPaid = Number(c.amount) || 0;
+      const principalPaid = c.principalPaid !== undefined && c.principalPaid > 0
+        ? Number(c.principalPaid)
+        : totalPaid;
+      const interestPaid = c.interestPaid !== undefined && c.interestPaid > 0
+        ? Number(c.interestPaid)
+        : 0;
+      const feePaid = c.feePaid !== undefined && c.feePaid > 0
+        ? Number(c.feePaid)
+        : 0;
+      const balanceRemaining = (c.balanceRemaining !== undefined && c.balanceRemaining > 0)
+        ? Number(c.balanceRemaining)
+        : (matchedLoan ? (Number(matchedLoan.balance) || 0) : 0);
+
+      const paymentIdVal = cTid ? ("REP-" + cTid) : ("CR-" + (c.timestamp || (cIdx + 1)));
+
+      personalLoanRepayments.push({
+        paymentId: paymentIdVal,
+        loanId: matchedLoanId,
+        date: c.date,
+        timestamp: c.timestamp || (c.rawDate instanceof Date ? c.rawDate.getTime() : (c.date ? (new Date(c.date).getTime() || 0) : 0)),
+        tid: cTid,
+        reference: cTid,
+        mode: c.mode || "Equity Bank",
+        channel: c.mode || "Equity Bank",
+        principalPaid: principalPaid,
+        principalPaidFormatted: formatCurrency_(principalPaid),
+        interestPaid: interestPaid,
+        interestPaidFormatted: formatCurrency_(interestPaid),
+        feePaid: feePaid,
+        feePaidFormatted: formatCurrency_(feePaid),
+        totalPaid: totalPaid,
+        totalPaidFormatted: formatCurrency_(totalPaid),
+        balanceRemaining: balanceRemaining,
+        balanceRemainingFormatted: formatCurrency_(balanceRemaining),
+        status: c.status || "Approved",
+        notes: c.notes || "Recorded via Contributions",
+      });
+    }
+
+    // Sort repayments newest first (reverse-chronologically)
+    personalLoanRepayments.sort(function (a, b) {
+      return (b.timestamp || 0) - (a.timestamp || 0);
+    });
+
+    if (personalLoanRepayments.length > 0) {
+      hasLoans = true;
+    }
+
     // Assign Credit Standing / Reputation Tier
     let creditTier = "Tier 3: Attention Required";
     if (!hasDelinquentFacility) {
@@ -533,6 +785,9 @@ function getPersonalFinancialsData() {
           activeMonthsCount: activeMonthsInLast12,
           hasActiveDefault: hasDelinquentFacility,
         },
+        hasLoans: hasLoans,
+        activeLoansCount: activeLoans.length,
+        hasRepayments: personalLoanRepayments.length > 0,
       },
       groupOverview: {
         totalSavingsPool: totalGroupSavings,
@@ -543,8 +798,11 @@ function getPersonalFinancialsData() {
         totalProfitFormatted: formatCurrency_(totalGroupNetProfit),
         activeMembers: activeMembersCount,
       },
-      contributions: personalContributions.reverse(),
+      contributions: personalContributions.slice().reverse(),
       loans: personalLoans,
+      loanRepayments: personalLoanRepayments,
+      hasLoans: hasLoans,
+      activeLoans: activeLoans,
       guaranteedLoans: loansGuaranteedByMe,
       rpcProfile: ctx ? ctx.getProfile() : null,
     };

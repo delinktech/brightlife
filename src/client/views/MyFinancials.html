@@ -336,4 +336,40 @@
 
   </div>
 
+  <!-- My Loan Repayments Table Card (Shown when member has loans or loan repayments) -->
+  <div id="pf-loan-repayments-card" class="hidden bg-white dark:bg-[#0b1320] p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700/80 flex flex-col">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h3 class="text-base font-bold text-slate-900 dark:text-white">My Loan Repayment History</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Your recorded loan repayments and debt service history</p>
+      </div>
+      <span id="pf-loan-repayment-count" class="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs font-bold rounded-lg font-mono tabular-nums">
+        0 payments
+      </span>
+    </div>
+
+    <div class="flex-1 overflow-x-auto min-h-[180px]">
+      <table class="w-full text-left text-xs">
+        <thead>
+          <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase font-semibold">
+            <th class="pb-2">Payment Date</th>
+            <th class="pb-2">Facility / Loan ID</th>
+            <th class="pb-2">Ref / TID</th>
+            <th class="pb-2">Mode / Channel</th>
+            <th class="pb-2 text-right">Principal</th>
+            <th class="pb-2 text-right">Interest</th>
+            <th class="pb-2 text-right">Total Paid</th>
+            <th class="pb-2 text-right">Remaining Balance</th>
+            <th class="pb-2 text-center">Status</th>
+          </tr>
+        </thead>
+        <tbody id="pf-loan-repayments-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-slate-700 dark:text-slate-300">
+          <tr>
+            <td colspan="9" class="py-6 text-center text-slate-400 dark:text-slate-500">Loading repayment history…</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
 </section>

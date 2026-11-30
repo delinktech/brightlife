@@ -35,6 +35,10 @@
             if (cTbody) {
               cTbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-rose-700 dark:text-rose-400">Unable to load personal records. <button type="button" onclick="loadPersonalFinancials(true)" class="underline font-semibold ml-1">Retry</button></td></tr>';
             }
+            const rTbody = document.getElementById("pf-loan-repayments-tbody");
+            if (rTbody) {
+              rTbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-rose-700 dark:text-rose-400">Unable to load loan repayments.</td></tr>';
+            }
           }
           return;
         }
@@ -62,6 +66,10 @@
           const cTbody = document.getElementById("pf-contrib-tbody");
           if (cTbody) {
             cTbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-rose-700 dark:text-rose-400">Failed to fetch personal financials. <button type="button" onclick="loadPersonalFinancials(true)" class="underline font-semibold ml-1">Retry</button></td></tr>';
+          }
+          const rTbody = document.getElementById("pf-loan-repayments-tbody");
+          if (rTbody) {
+            rTbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-rose-700 dark:text-rose-400">Failed to load loan repayments.</td></tr>';
           }
         }
       })
@@ -426,6 +434,58 @@
           );
         })
         .join("");
+    }
+
+    // Loan Repayments List
+    const repCard = document.getElementById("pf-loan-repayments-card");
+    const repTbody = document.getElementById("pf-loan-repayments-tbody");
+    const repCountEl = document.getElementById("pf-loan-repayment-count");
+    const repayments = data.loanRepayments || [];
+    const hasLoans = Boolean(data.hasLoans || (loans && loans.length > 0));
+    const hasRepayments = repayments.length > 0;
+    const showRepaymentsSection = hasLoans || hasRepayments;
+
+    if (repCard) {
+      if (showRepaymentsSection) {
+        repCard.classList.remove("hidden");
+      } else {
+        repCard.classList.add("hidden");
+      }
+    }
+
+    if (repCountEl) {
+      repCountEl.textContent = repayments.length + (repayments.length === 1 ? " payment" : " payments");
+    }
+
+    if (repTbody) {
+      if (repayments.length === 0) {
+        repTbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500 dark:text-slate-400">No loan repayments recorded yet.</td></tr>';
+      } else {
+        repTbody.innerHTML = repayments
+          .map(function (r) {
+            const statusPill = typeof renderStatusPill === "function"
+              ? renderStatusPill(r.status || "Approved")
+              : '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">' + escapePfHtml(r.status || "Approved") + '</span>';
+
+            const balNum = Number(r.balanceRemaining) || 0;
+            const balCls = balNum > 0 ? "text-amber-700 dark:text-amber-400 font-bold" : "text-slate-500 dark:text-slate-400 font-medium";
+
+            return (
+              '<tr class="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">' +
+              '<td class="py-2.5 font-mono tabular-nums font-medium text-slate-600 dark:text-slate-400">' + escapePfHtml(r.date || "—") + '</td>' +
+              '<td class="py-2.5 font-mono tabular-nums font-bold text-slate-800 dark:text-slate-200">' + escapePfHtml(r.loanId || "—") + '</td>' +
+              '<td class="py-2.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">' + escapePfHtml(r.tid || r.reference || "—") + '</td>' +
+              '<td class="py-2.5"><span class="px-2 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + escapePfHtml(r.mode || r.channel || "Equity Bank") + '</span></td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300">' + (r.principalPaidFormatted || (typeof formatMoney === "function" ? formatMoney(r.principalPaid || 0) : "KES 0")) + '</td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300">' + (r.interestPaidFormatted || (typeof formatMoney === "function" ? formatMoney(r.interestPaid || 0) : "KES 0")) + '</td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">' + (r.totalPaidFormatted || (typeof formatMoney === "function" ? formatMoney(r.totalPaid || 0) : "KES 0")) + '</td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums ' + balCls + '">' + (r.balanceRemainingFormatted || (typeof formatMoney === "function" ? formatMoney(r.balanceRemaining || 0) : "KES 0")) + '</td>' +
+              '<td class="py-2.5 text-center">' + statusPill + '</td>' +
+              '</tr>'
+            );
+          })
+          .join("");
+      }
     }
   }
 </script>
