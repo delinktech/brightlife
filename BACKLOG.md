@@ -9,10 +9,10 @@
 | Metric | Status |
 | :--- | :--- |
 | **Current Live Release** | **`v1.1.0`** (Google Apps Script Build `@172`, deployment `AKfycbx4........wRCA`) |
-| **Total Tracked Tasks** | **52 Tasks** (47 Shipped Production Deliverables + 5 Prioritized Sprint Backlog Tasks) |
-| **Completed & Shipped (`[DONE]`)** | **47 Tasks (90.4%)** |
+| **Total Tracked Tasks** | **53 Tasks** (47 Shipped Production Deliverables + 6 Prioritized Sprint Backlog Tasks) |
+| **Completed & Shipped (`[DONE]`)** | **47 Tasks (88.7%)** |
 | **Active In-Flight (`[IN PROGRESS]`)** | **0 Tasks** |
-| **Prioritized Backlog (`[BACKLOG]`)** | **5 Tasks (`INT-1`, `SEC-2`, `DIV-1`, `OPS-2`, `LOC-1`)** |
+| **Prioritized Backlog (`[BACKLOG]`)** | **6 Tasks (`INT-1`, `SEC-2`, `DIV-1`, `OPS-2`, `LOC-1`, `OPS-5`)** |
 | **Current Sprint Focus** | **Decoupled Headless Portal & Google Identity Services Shipped. Ready for next sprint (`INT-1`, `SEC-2`, `DIV-1`).** |
 
 ---
@@ -99,7 +99,7 @@
 
 ### Prioritized Active Sprint Queue (Next Wave Deliverables)
 
-*The following 5 tasks have been technically decomposed, estimated, and synchronized with ClickUp under the **Backlog & Features** list (`1200460000065096`).*
+*The following 6 tasks have been technically decomposed, estimated, and synchronized with ClickUp under the **Backlog & Features** list (`1200460000065096`).*
 
 | Task ID | Domain | Title & Description | Priority | Assigned Agents | ClickUp Link |
 | :---: | :---: | :--- | :---: | :---: | :---: |
@@ -108,6 +108,7 @@
 | **`DIV-1`** | Financial Intelligence | **Annual Surplus Distribution & AGM Dividend Yield Simulator**: Actuarial surplus allocation engine after 20% statutory reserve deduction, Rule 5.2 dynamic loan offset vs. savings capitalization waterfall, interactive "what-if" yield slider in Executive Analytics, and printable AGM distribution schedule export. | **P2 (Medium)** | `@analyst`, `@fixer`, `@designer`, `@sentinel` | [ClickUp DIV-1](https://app.clickup.com/t/123tzfy1ux3) |
 | **`OPS-2`** | Reliability & DevOps | **Automated Google Drive Workbook Snapshot & Backup Trigger**: Time-driven background trigger executing scheduled weekly/monthly workbook clones to `Brightlife_Backups` folder, immutable timestamp naming with state hash, retention rotation policy (12 monthly, 4 weekly), and Settings health status widget. | **P2 (Medium)** | `@fixer`, `@sentinel`, `@shipper` | [ClickUp OPS-2](https://app.clickup.com/t/123tzfy1ux4) |
 | **`LOC-1`** | Accessibility & UI/UX | **Bilingual Interface Localization (English & Kiswahili)**: Client-side i18n translation dictionary for all dashboard views, responsive EN/SW language switcher toggle in top header and mobile drawer, persistent localStorage preference, and zero-reload DOM hydration. | **P3 (Polish)** | `@designer`, `@sentinel`, `@shipper` | [ClickUp LOC-1](https://app.clickup.com/t/123tzfy1ux5) |
+| **`OPS-5`** | Reliability & DevOps | **Static Portal Bundle Optimization & Minification Pipeline**: Pipeline for HTML/JS minification, standalone bundle extraction (`bundle.min.js`), and cache-busting content hashing in static portal builder to reduce low-end mobile DOM/JS parse overhead while maintaining zero-config GitHub Pages and Apps Script compatibility. | **P2 (Strategic Polish / Future Performance)** | `@designer`, `@shipper` | [ClickUp OPS-5](https://app.clickup.com/t/123tzfy24bv) |
 
 ---
 
@@ -195,6 +196,24 @@
   - User language preference persists across page reloads.
   - Zero layout displacement or broken styling.
 
+#### 6. `OPS-5: Static Portal Bundle Optimization & Minification Pipeline`
+* **ClickUp Task:** [`123tzfy24bv`](https://app.clickup.com/t/123tzfy24bv)
+* **Status:** `[BACKLOG]`
+* **Priority:** `P2 (Strategic Polish / Future Performance)`
+* **Domain:** Reliability, DevOps & Frontend Performance
+* **Assigned Pipeline:** `@designer` (Asset Bundling & Minification) $\to$ `@shipper` (Build Automation & Deployment)
+* **Context & Motivation:**
+  The compiled static portal (`index.html`) currently inlines all 13 view partials and 12 client scripts (~24,000 lines, 1.25 MB uncompressed, ~250 KB Brotli/Gzip) for zero-config GitHub Pages hosting. While over-the-wire compression is great (~250 KB), parsing 24k lines on low-end mobile devices can be optimized further when needed.
+* **Scope & Execution Strategy:**
+  1. **Phase 1 (Quick Win):** HTML & JS minification in `scripts/build-static-portal.js` using `terser` / `html-minifier`, stripping whitespace and comments (~50% raw size reduction to ~600 KB / ~80 KB gzipped).
+  2. **Phase 2 (Asset Separation):** Extracting bundled JavaScript into a standalone `bundle.min.js` alongside `index.html` for independent browser caching across portal updates.
+  3. **Phase 3 (Cache Busting):** Content hashing (`bundle.[hash].js`) to prevent stale cached versions during releases.
+* **Definition of Done (DoD):**
+  - Build script generates optimized bundle without breaking Apps Script template compatibility.
+  - Mobile load times and initial JS parse benchmarks improve on low-end devices.
+  - All regression test suites (`tests/verify-*.js`) continue to pass 100%.
+  - Zero disruption to dual-deployment (Apps Script Web App + GitHub Pages).
+
 ---
 
 ## 4. Scrum Sprint Dependency Map
@@ -240,6 +259,7 @@ graph TD
         D1["DIV-1: Annual Surplus & AGM Dividend Simulator (P2)"]
         O2["OPS-2: Drive Workbook Backup Trigger (P2)"]
         L1["LOC-1: Bilingual Interface EN/SW (P3)"]
+        O5["OPS-5: Static Bundle Optimization Pipeline (P2)"]
     end
 
     subgraph Ongoing_Operational_Backfill ["Ongoing Operational Backfill (Standing Ingestion)"]
@@ -270,6 +290,7 @@ graph TD
     N1 & R2 & C2 --> D1
     S1 & A1 --> O2
     H & U3 --> L1
+    H --> O5
 ```
 
 ---
