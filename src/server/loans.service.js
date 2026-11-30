@@ -1089,9 +1089,11 @@ function submitLoanApplication(payload) {
       const fullName = mCol["Full Name"] !== undefined && row[mCol["Full Name"]]
         ? String(row[mCol["Full Name"]]).trim()
         : [first, last].filter(Boolean).join(" ");
+      const memEmail = mCol["Email"] !== undefined ? String(row[mCol["Email"]] || "").trim() : "";
       memberMap[mid.toLowerCase()] = {
         memberId: mid,
         fullName: fullName || mid,
+        email: memEmail,
         savings: Number(row[mCol["Total Savings"]]) || 0,
       };
     }
@@ -1214,9 +1216,11 @@ function submitLoanApplication(payload) {
       });
     }
 
-    if (validGuarantors.length < policy.minGuarantors) {
+    const isSelfCovered = (Number(borrower.savings) >= Number(requestedAmount));
+    const requiredGuarantors = isSelfCovered ? 0 : (policy.minGuarantors || 1);
+    if (validGuarantors.length < requiredGuarantors) {
       throw new Error(
-        "At least " + policy.minGuarantors + " valid guarantor(s) are required (provided " + validGuarantors.length + ")."
+        "At least " + requiredGuarantors + " valid guarantor(s) are required (provided " + validGuarantors.length + ")."
       );
     }
 
@@ -1256,13 +1260,41 @@ function submitLoanApplication(payload) {
     loanSheet.appendRow(loanRow);
 
     // 8. Atomic append to SHEETS.GUARANTORS (leaving Row 2 spill formula columns blank "")
-    validGuarantors.forEach(function (g) {
+    const gNameCol = gCol["Guarantor Name"] !== undefined
+      ? gCol["Guarantor Name"]
+      : (gCol["Member Name"] !== undefined ? gCol["Member Name"] : gCol["Name"]);
+    const gStatusCol = gCol["Status"] !== undefined
+      ? gCol["Status"]
+      : (gCol["Loan Status"] !== undefined ? gCol["Loan Status"] : gCol["Guarantor Status"]);
+
+    const writeGuarantorRow_ = function (memberId, name, amount, status) {
       const gRow = new Array(gHeaders.length).fill("");
       if (gCol["Loan ID"] !== undefined) gRow[gCol["Loan ID"]] = loanId;
-      if (gCol["Member ID"] !== undefined) gRow[gCol["Member ID"]] = g.memberId;
-      if (gCol["Guaranteed Amount"] !== undefined) gRow[gCol["Guaranteed Amount"]] = g.amount;
+      if (gCol["Member ID"] !== undefined) gRow[gCol["Member ID"]] = memberId;
+      if (gNameCol !== undefined) {
+        gRow[gNameCol] = (typeof hasHeaderSpillFormula_ === "function" && hasHeaderSpillFormula_(gSheet, gNameCol))
+          ? ""
+          : (name || memberId);
+      }
+      if (gCol["Guaranteed Amount"] !== undefined) gRow[gCol["Guaranteed Amount"]] = amount;
+      if (gStatusCol !== undefined) gRow[gStatusCol] = status;
       gSheet.appendRow(gRow);
-    });
+    };
+
+    if (validGuarantors.length === 0) {
+      // 100% Self-Secured facility: record borrower's self-guarantee row
+      const selfPledged = isSelfCovered ? requestedAmount : Math.min(requestedAmount, Number(borrower.savings));
+      writeGuarantorRow_(borrower.memberId, borrower.fullName, selfPledged, "Approved");
+    } else {
+      // External guarantors provided: record borrower self-pledge and external guarantors
+      if (isSelfCovered || borrower.savings > 0) {
+        const selfPledged = isSelfCovered ? requestedAmount : Math.min(requestedAmount, Number(borrower.savings));
+        writeGuarantorRow_(borrower.memberId, borrower.fullName, selfPledged, "Approved");
+      }
+      validGuarantors.forEach(function (g) {
+        writeGuarantorRow_(g.memberId, g.fullName, g.amount, "Pending");
+      });
+    }
 
     SpreadsheetApp.flush();
 
@@ -1282,6 +1314,21 @@ function submitLoanApplication(payload) {
           purpose: String(input.purpose || "").trim(),
         })
       );
+    }
+
+    // Notifications (non-blocking)
+    try {
+      let bEmail = borrower.email || "";
+      if (!bEmail && typeof getMemberContactAndFinancials_ === "function") {
+        const bContact = getMemberContactAndFinancials_(borrower.memberId);
+        if (bContact && bContact.email) bEmail = bContact.email;
+      }
+      notifyLoanApplicationSubmitted_(loanId, borrower.fullName, borrower.memberId, bEmail, requestedAmount, tenorMonths, validGuarantors);
+      if (validGuarantors && validGuarantors.length > 0) {
+        notifyGuarantorsRequested_(loanId, borrower.fullName, borrower.memberId, validGuarantors, requestedAmount);
+      }
+    } catch (eNotif) {
+      console.error("submitLoanApplication notification error: " + eNotif.message);
     }
 
     if (typeof invalidateSheetContextCache_ === "function") {
@@ -1632,12 +1679,18 @@ function reviewLoanApplication(payload) {
     const requestedAmount = col["Requested Amount"] !== undefined ? (Number(targetRow[col["Requested Amount"]]) || 0) : 0;
 
     let borrowerEmail = "";
+    let resolvedBorrowerName = borrowerName;
     try {
       const bContact = typeof getMemberContactAndFinancials_ === "function"
         ? getMemberContactAndFinancials_(borrowerMemberId || borrowerName)
         : null;
-      if (bContact && bContact.email) {
-        borrowerEmail = String(bContact.email).trim().toLowerCase();
+      if (bContact) {
+        if (bContact.email) {
+          borrowerEmail = String(bContact.email).trim().toLowerCase();
+        }
+        if ((!resolvedBorrowerName || resolvedBorrowerName.toLowerCase() === borrowerMemberId.toLowerCase() || /^BL[A-Za-z0-9-]*$/i.test(resolvedBorrowerName)) && (bContact.fullName || bContact.name)) {
+          resolvedBorrowerName = String(bContact.fullName || bContact.name).trim();
+        }
       }
     } catch (eB) {}
 
@@ -1703,7 +1756,7 @@ function reviewLoanApplication(payload) {
 
     // Notifications (non-blocking)
     try {
-      notifyLoanReviewed_(loanId, borrowerName, borrowerMemberId, borrowerEmail, reviewerIdentifier, notes, requestedAmount);
+      notifyLoanReviewed_(loanId, resolvedBorrowerName || borrowerName, borrowerMemberId, borrowerEmail, reviewerIdentifier, notes, requestedAmount);
     } catch (eNotif) {
       console.error("notifyLoanReviewed_ error: " + eNotif.message);
     }
@@ -1802,12 +1855,18 @@ function authorizeLoanDisbursement(payload) {
     const requestedAmount = col["Requested Amount"] !== undefined ? (Number(targetRow[col["Requested Amount"]]) || 0) : 0;
 
     let borrowerEmail = "";
+    let resolvedBorrowerName = borrowerName;
     try {
       const bContact = typeof getMemberContactAndFinancials_ === "function"
         ? getMemberContactAndFinancials_(borrowerMemberId || borrowerName)
         : null;
-      if (bContact && bContact.email) {
-        borrowerEmail = String(bContact.email).trim().toLowerCase();
+      if (bContact) {
+        if (bContact.email) {
+          borrowerEmail = String(bContact.email).trim().toLowerCase();
+        }
+        if ((!resolvedBorrowerName || resolvedBorrowerName.toLowerCase() === borrowerMemberId.toLowerCase() || /^BL[A-Za-z0-9-]*$/i.test(resolvedBorrowerName)) && (bContact.fullName || bContact.name)) {
+          resolvedBorrowerName = String(bContact.fullName || bContact.name).trim();
+        }
       }
     } catch (eB) {}
 
@@ -1916,7 +1975,7 @@ function authorizeLoanDisbursement(payload) {
 
     // Notifications (WhatsApp & Email receipts to borrower and copy-notifies guarantors)
     try {
-      notifyLoanDisbursed_(loanId, borrowerName, borrowerMemberId, borrowerEmail, requestedAmount, paymentChannel, reference, authorizerIdentifier);
+      notifyLoanDisbursed_(loanId, resolvedBorrowerName || borrowerName, borrowerMemberId, borrowerEmail, requestedAmount, paymentChannel, reference, authorizerIdentifier);
     } catch (eNotif) {
       console.error("notifyLoanDisbursed_ error: " + eNotif.message);
     }
@@ -2076,12 +2135,18 @@ function rejectLoanApplication(payload) {
     const borrowerName = col["Borrower Name"] !== undefined ? String(targetRow[col["Borrower Name"]] || "").trim() : "";
 
     let borrowerEmail = "";
+    let resolvedBorrowerName = borrowerName;
     try {
       const bContact = typeof getMemberContactAndFinancials_ === "function"
         ? getMemberContactAndFinancials_(borrowerMemberId || borrowerName)
         : null;
-      if (bContact && bContact.email) {
-        borrowerEmail = String(bContact.email).trim().toLowerCase();
+      if (bContact) {
+        if (bContact.email) {
+          borrowerEmail = String(bContact.email).trim().toLowerCase();
+        }
+        if ((!resolvedBorrowerName || resolvedBorrowerName.toLowerCase() === borrowerMemberId.toLowerCase() || /^BL[A-Za-z0-9-]*$/i.test(resolvedBorrowerName)) && (bContact.fullName || bContact.name)) {
+          resolvedBorrowerName = String(bContact.fullName || bContact.name).trim();
+        }
       }
     } catch (eB) {}
 
@@ -2103,7 +2168,7 @@ function rejectLoanApplication(payload) {
 
     // Notification to borrower
     try {
-      notifyLoanRejected_(loanId, borrowerName, borrowerMemberId, borrowerEmail, reason, rejecterIdentifier);
+      notifyLoanRejected_(loanId, resolvedBorrowerName || borrowerName, borrowerMemberId, borrowerEmail, reason, rejecterIdentifier);
     } catch (eNotif) {
       console.error("notifyLoanRejected_ error: " + eNotif.message);
     }
@@ -2139,6 +2204,126 @@ function rejectLoanApplication(payload) {
  * ------------------------------------------------------------------ */
 
 /**
+ * Normalizes and formats currency for loan communications
+ */
+function formatLoanCurrency_(amount) {
+  if (typeof formatCurrency_ === "function") return formatCurrency_(amount);
+  const num = Number(amount) || 0;
+  return "KES " + num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/**
+ * Formats a Date object or string for loan email display
+ */
+function formatLoanDate_(dateVal) {
+  if (typeof formatFriendlyDate_ === "function") return formatFriendlyDate_(dateVal);
+  if (!dateVal) return "—";
+  try {
+    const tz = (typeof getSpreadsheet_ === "function" && getSpreadsheet_() && getSpreadsheet_().getSpreadsheetTimeZone()) || "Africa/Nairobi";
+    const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
+    if (isNaN(d.getTime())) return String(dateVal);
+    return Utilities.formatDate(d, tz, "dd MMM yyyy HH:mm");
+  } catch (e) {
+    return String(dateVal);
+  }
+}
+
+/**
+ * Escapes HTML characters safely for email templates
+ */
+function escapeLoanHtml_(str) {
+  if (typeof escapeHtml_ === "function") return escapeHtml_(str);
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Resolves borrower name ensuring standard full name & member ID format: "Full Name (Member ID)".
+ * Never leaves a raw Member ID (e.g. resolves "BLM16-019" to "Derick Mwangi Wanjiru (BLM16-019)").
+ */
+function resolveBorrowerNameForNotification_(borrowerName, borrowerMemberId) {
+  if (typeof resolveBorrowerDisplayName_ === "function") {
+    return resolveBorrowerDisplayName_(borrowerName, borrowerMemberId);
+  }
+  const name = String(borrowerName || "").trim();
+  const mid = String(borrowerMemberId || "").trim();
+  const isBareId = !name || (mid && name.toLowerCase() === mid.toLowerCase()) || /^BL[A-Za-z0-9-]*$/i.test(name);
+  if (isBareId && (mid || name)) {
+    try {
+      if (typeof getMemberContactAndFinancials_ === "function") {
+        const c = getMemberContactAndFinancials_(mid || name);
+        if (c && (c.fullName || c.name)) {
+          return String(c.fullName || c.name).trim() + (mid ? " (" + mid + ")" : "");
+        }
+      }
+    } catch (e) {}
+  }
+  if (!name) return mid || "Member";
+  if (mid && (name.toUpperCase().indexOf(mid.toUpperCase()) !== -1 || /\(BL[A-Za-z0-9-]+\)/i.test(name))) {
+    return name;
+  }
+  return mid ? (name + " (" + mid + ")") : name;
+}
+
+/**
+ * Builds branded email HTML safely with fallback
+ */
+function buildLoanBrandedEmail_(opts) {
+  if (typeof buildBrandedEmailTemplate_ === "function") {
+    return buildBrandedEmailTemplate_(opts);
+  }
+  return (
+    '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">' +
+    '<h2 style="color: #064e3b;">' + (opts.heading || opts.title || "Brightlife SHG") + '</h2>' +
+    (opts.summaryText ? '<p>' + opts.summaryText + '</p>' : '') +
+    '<p><a href="' + (opts.ctaUrl || 'https://delinktech.github.io/brightlife/') + '">' + (opts.ctaText || 'Open Portal') + '</a></p>' +
+    '</div>'
+  );
+}
+
+/**
+ * Retrieves active emails for specific group leadership roles from SHEETS.ROLES
+ */
+function getLoanRoleEmails_(rolesList) {
+  try {
+    const ss = typeof getSpreadsheet_ === "function" ? getSpreadsheet_() : (typeof SpreadsheetApp !== "undefined" && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+    if (!ss) return [];
+    const rSheet = ss.getSheetByName(SHEETS.ROLES);
+    if (!rSheet || rSheet.getLastRow() <= 1) return [];
+
+    const rVals = rSheet.getDataRange().getValues();
+    const rCol = typeof getHeaderMap_ === "function" ? getHeaderMap_(rVals[0]) : {};
+    const emailIdx = rCol["Email"];
+    const roleIdx = rCol["Role"];
+    const activeIdx = rCol["Active"];
+    if (emailIdx === undefined || roleIdx === undefined) return [];
+
+    const targetRoles = rolesList.map(function (r) { return String(r).toLowerCase().trim(); });
+    const emails = [];
+
+    for (let i = 1; i < rVals.length; i++) {
+      const role = String(rVals[i][roleIdx] || "").trim().toLowerCase();
+      const isActive = activeIdx === undefined || (typeof isActiveRoleFlag_ === "function" ? isActiveRoleFlag_(rVals[i][activeIdx]) : (rVals[i][activeIdx] !== false && String(rVals[i][activeIdx]).toLowerCase() !== "false" && String(rVals[i][activeIdx]).toLowerCase() !== "inactive"));
+      if (isActive && targetRoles.indexOf(role) !== -1) {
+        const email = String(rVals[i][emailIdx] || "").trim();
+        if (email && email.indexOf("@") !== -1 && emails.indexOf(email) === -1) {
+          emails.push(email);
+        }
+      }
+    }
+    return emails;
+  } catch (err) {
+    console.warn("getLoanRoleEmails_ notice: " + err.message);
+    return [];
+  }
+}
+
+/**
  * Dispatches notification when a loan application has been reviewed.
  * Notifies the borrower and the Treasurer.
  */
@@ -2146,75 +2331,94 @@ function notifyLoanReviewed_(loanId, borrowerName, borrowerMemberId, borrowerEma
   try {
     if (typeof MailApp === "undefined") return;
 
-    const ss = getSpreadsheet_();
-    const formattedAmt = "KES " + (Number(requestedAmount) || 0).toLocaleString("en-US", { minimumFractionDigits: 2 });
+    const resolvedBorrower = resolveBorrowerNameForNotification_(borrowerName, borrowerMemberId);
+    const formattedAmt = formatLoanCurrency_(requestedAmount);
+    const dateStr = formatLoanDate_(new Date());
 
     // 1. Notify Borrower
-    if (borrowerEmail && borrowerEmail.indexOf("@") !== -1) {
+    let targetBorrowerEmail = borrowerEmail;
+    if ((!targetBorrowerEmail || targetBorrowerEmail.indexOf("@") === -1) && typeof getMemberContactAndFinancials_ === "function") {
       try {
+        const c = getMemberContactAndFinancials_(borrowerMemberId || borrowerName);
+        if (c && c.email) targetBorrowerEmail = c.email;
+      } catch (eB) {}
+    }
+
+    if (targetBorrowerEmail && targetBorrowerEmail.indexOf("@") !== -1) {
+      try {
+        const borrowerHtml = buildLoanBrandedEmail_({
+          title: "BRIGHTLIFE SELF HELP GROUP",
+          subtitle: "Governance & Credit Committee",
+          badgeText: "Reviewed & Queued",
+          badgeVariant: "teal",
+          preheader: "Your loan application #" + loanId + " has been reviewed and queued for Treasurer disbursement authorization.",
+          heading: "Loan Application Reviewed",
+          recipientGreeting: "Dear " + resolvedBorrower + ",",
+          summaryText: "Your loan application <strong>#" + escapeLoanHtml_(loanId) + "</strong> has been appraised and recommended by Credit Committee reviewer <strong>" + escapeLoanHtml_(reviewerIdentifier) + "</strong>. It has now been queued for Treasurer disbursement authorization.",
+          details: [
+            { label: "Loan ID", value: loanId, isMono: true },
+            { label: "Borrower", value: resolvedBorrower },
+            { label: "Approved Facility", value: formattedAmt, highlight: true },
+            { label: "Reviewed By", value: reviewerIdentifier },
+            { label: "Review Date", value: dateStr },
+            { label: "Workflow Status", value: "Queued for Disbursement" },
+          ],
+          calloutTitle: notes ? "Review Notes" : "",
+          calloutText: notes || "",
+          calloutVariant: "info",
+          ctaText: "Track Application in Portal",
+          ctaUrl: "https://delinktech.github.io/brightlife/",
+          footerCommittee: "Brightlife Self Help Group • Governance & Credit Committee",
+          footerNotice: "Your facility is awaiting final fund disbursement authorization by the Group Treasurer.",
+        });
+
         MailApp.sendEmail({
-          to: borrowerEmail,
+          to: targetBorrowerEmail,
           subject: "Brightlife SHG - Loan Application #" + loanId + " Reviewed",
           name: "Brightlife SHG Governance",
-          htmlBody:
-            '<div style="font-family: Arial, sans-serif; max-width: 600px; color: #1e293b; padding: 20px;">' +
-            '<h2 style="color: #0f172a; border-bottom: 2px solid #2563eb; padding-bottom: 8px;">Loan Application Reviewed</h2>' +
-            "<p>Dear " + (borrowerName || "Member") + ",</p>" +
-            "<p>Your loan application <strong>#" + loanId + "</strong> for <strong>" + formattedAmt + "</strong> has been reviewed by <strong>" + reviewerIdentifier + "</strong> and queued for Treasurer disbursement authorization.</p>" +
-            (notes ? '<p style="background: #f1f5f9; padding: 10px; border-radius: 6px;"><em>Review Notes:</em> ' + notes + "</p>" : "") +
-            '<p style="color: #64748b; font-size: 12px; margin-top: 24px;">Brightlife Self Help Group • Governance & Credit Committee</p>' +
-            "</div>",
+          htmlBody: borrowerHtml,
         });
       } catch (eMailB) {
         console.error("notifyLoanReviewed_ borrower email error: " + eMailB.message);
       }
     }
 
-    // 2. Notify Treasurer(s)
+    // 2. Notify Treasurer(s) & Finance
     try {
-      const rSheet = ss.getSheetByName(SHEETS.ROLES);
-      if (rSheet && rSheet.getLastRow() > 1) {
-        const rVals = rSheet.getDataRange().getValues();
-        const rCol = getHeaderMap_(rVals[0]);
-        const emailIdx = rCol["Email"];
-        const roleIdx = rCol["Role"];
-        const activeIdx = rCol["Active"];
+      const treasurerEmails = getLoanRoleEmails_(["treasurer", "finance", "admin"]);
+      if (treasurerEmails.length > 0) {
+        const treasurerHtml = buildLoanBrandedEmail_({
+          title: "BRIGHTLIFE SELF HELP GROUP",
+          subtitle: "Governance & Credit Committee",
+          badgeText: "Action Required",
+          badgeVariant: "amber",
+          preheader: "Action Required: Loan #" + loanId + " for " + resolvedBorrower + " requires disbursement authorization.",
+          heading: "Action Required: Loan Disbursement Authorization",
+          recipientGreeting: "Dear Group Treasurer & Finance Committee,",
+          summaryText: "A loan application has been reviewed and approved by the Credit Committee. Your authorization is now required to execute the disbursement transfer and activate the loan facility:",
+          details: [
+            { label: "Loan ID", value: loanId, isMono: true },
+            { label: "Borrower", value: resolvedBorrower },
+            { label: "Disbursement Amount", value: formattedAmt, highlight: true },
+            { label: "Reviewed By", value: reviewerIdentifier },
+            { label: "Review Date", value: dateStr },
+            { label: "Pending Action", value: "Treasurer Disbursement Authorization" },
+          ],
+          calloutTitle: notes ? "Credit Committee Review Notes" : "",
+          calloutText: notes || "",
+          calloutVariant: "warning",
+          ctaText: "Authorize Disbursement in Portal",
+          ctaUrl: "https://delinktech.github.io/brightlife/",
+          footerCommittee: "Brightlife Self Help Group • Governance & Credit Committee",
+          footerNotice: "Please verify member unencumbered guarantor pledges and authorize disbursement via the portal.",
+        });
 
-        if (emailIdx !== undefined && roleIdx !== undefined) {
-          const treasurerEmails = [];
-          for (let i = 1; i < rVals.length; i++) {
-            const role = String(rVals[i][roleIdx] || "").trim().toLowerCase();
-            const isActive = activeIdx === undefined || isActiveRoleFlag_(rVals[i][activeIdx]);
-            if (isActive && (role === "treasurer" || role === "finance" || role === "admin")) {
-              const tEmail = String(rVals[i][emailIdx] || "").trim();
-              if (tEmail && tEmail.indexOf("@") !== -1 && treasurerEmails.indexOf(tEmail) === -1) {
-                treasurerEmails.push(tEmail);
-              }
-            }
-          }
-
-          if (treasurerEmails.length > 0) {
-            MailApp.sendEmail({
-              to: treasurerEmails.join(","),
-              subject: "Brightlife SHG - Action Required: Loan #" + loanId + " Ready for Disbursement",
-              name: "Brightlife SHG Governance",
-              htmlBody:
-                '<div style="font-family: Arial, sans-serif; max-width: 600px; color: #1e293b; padding: 20px;">' +
-                '<h2 style="color: #0f172a; border-bottom: 2px solid #059669; padding-bottom: 8px;">Action Required: Loan Disbursement Authorization</h2>' +
-                "<p>A loan application has been reviewed and requires Treasurer authorization for disbursement:</p>" +
-                "<ul>" +
-                "<li><strong>Loan ID:</strong> " + loanId + "</li>" +
-                "<li><strong>Borrower:</strong> " + (borrowerName || borrowerMemberId) + "</li>" +
-                "<li><strong>Amount:</strong> " + formattedAmt + "</li>" +
-                "<li><strong>Reviewed By:</strong> " + reviewerIdentifier + "</li>" +
-                (notes ? "<li><strong>Review Notes:</strong> " + notes + "</li>" : "") +
-                "</ul>" +
-                "<p>Please log in to the Brightlife Dashboard to authorize disbursement.</p>" +
-                '<p style="color: #64748b; font-size: 12px; margin-top: 24px;">Brightlife Self Help Group • Governance & Credit Committee</p>' +
-                "</div>",
-            });
-          }
-        }
+        MailApp.sendEmail({
+          to: treasurerEmails.join(","),
+          subject: "Brightlife SHG - Action Required: Loan #" + loanId + " Ready for Disbursement",
+          name: "Brightlife SHG Governance",
+          htmlBody: treasurerHtml,
+        });
       }
     } catch (eMailT) {
       console.error("notifyLoanReviewed_ treasurer email error: " + eMailT.message);
@@ -2232,33 +2436,51 @@ function notifyLoanDisbursed_(loanId, borrowerName, borrowerMemberId, borrowerEm
   try {
     if (typeof MailApp === "undefined") return;
 
-    const ss = getSpreadsheet_();
-    const formattedAmt = "KES " + (Number(requestedAmount) || 0).toLocaleString("en-US", { minimumFractionDigits: 2 });
-    const nowStr = Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone() || "GMT+3", "yyyy-MM-dd HH:mm");
+    const resolvedBorrower = resolveBorrowerNameForNotification_(borrowerName, borrowerMemberId);
+    const formattedAmt = formatLoanCurrency_(requestedAmount);
+    const dateStr = formatLoanDate_(new Date());
 
     // 1. Notify Borrower
-    if (borrowerEmail && borrowerEmail.indexOf("@") !== -1) {
+    let targetBorrowerEmail = borrowerEmail;
+    if ((!targetBorrowerEmail || targetBorrowerEmail.indexOf("@") === -1) && typeof getMemberContactAndFinancials_ === "function") {
       try {
+        const c = getMemberContactAndFinancials_(borrowerMemberId || borrowerName);
+        if (c && c.email) targetBorrowerEmail = c.email;
+      } catch (eB) {}
+    }
+
+    if (targetBorrowerEmail && targetBorrowerEmail.indexOf("@") !== -1) {
+      try {
+        const borrowerHtml = buildLoanBrandedEmail_({
+          title: "BRIGHTLIFE SELF HELP GROUP",
+          subtitle: "Treasury & Governance",
+          badgeText: "Disbursed & Active",
+          badgeVariant: "emerald",
+          preheader: "Your loan facility #" + loanId + " for " + formattedAmt + " has been disbursed via " + paymentChannel + ".",
+          heading: "Loan Facility Disbursed",
+          recipientGreeting: "Dear " + resolvedBorrower + ",",
+          summaryText: "We are pleased to confirm that your loan facility <strong>#" + escapeLoanHtml_(loanId) + "</strong> has been authorized and disbursed via <strong>" + escapeLoanHtml_(paymentChannel) + "</strong>.",
+          details: [
+            { label: "Loan ID", value: loanId, isMono: true },
+            { label: "Borrower", value: resolvedBorrower },
+            { label: "Disbursed Amount", value: formattedAmt, highlight: true },
+            { label: "Payment Channel", value: paymentChannel },
+            { label: "Reference / TID", value: reference || "Direct Transfer", isMono: true },
+            { label: "Authorized By", value: authorizerIdentifier },
+            { label: "Disbursement Date", value: dateStr },
+            { label: "Facility Status", value: "Active Loan" },
+          ],
+          ctaText: "View Loan Statement in Portal",
+          ctaUrl: "https://delinktech.github.io/brightlife/",
+          footerCommittee: "Brightlife Self Help Group • Treasury",
+          footerNotice: "Repayment schedules and amortization statements are accessible anytime in your Brightlife portal.",
+        });
+
         MailApp.sendEmail({
-          to: borrowerEmail,
+          to: targetBorrowerEmail,
           subject: "Brightlife SHG - Loan Disbursement Confirmed #" + loanId,
           name: "Brightlife SHG Treasury",
-          htmlBody:
-            '<div style="font-family: Arial, sans-serif; max-width: 600px; color: #1e293b; padding: 20px;">' +
-            '<h2 style="color: #0f172a; border-bottom: 2px solid #059669; padding-bottom: 8px;">Loan Disbursement Confirmed</h2>' +
-            "<p>Dear " + (borrowerName || "Member") + ",</p>" +
-            "<p>Your loan disbursement has been authorized and executed:</p>" +
-            "<ul>" +
-            "<li><strong>Loan ID:</strong> " + loanId + "</li>" +
-            "<li><strong>Disbursed Amount:</strong> " + formattedAmt + "</li>" +
-            "<li><strong>Payment Channel:</strong> " + paymentChannel + "</li>" +
-            (reference ? "<li><strong>Reference:</strong> " + reference + "</li>" : "") +
-            "<li><strong>Authorized By:</strong> " + authorizerIdentifier + "</li>" +
-            "<li><strong>Date:</strong> " + nowStr + "</li>" +
-            "</ul>" +
-            "<p>Thank you for partnering with Brightlife SHG.</p>" +
-            '<p style="color: #64748b; font-size: 12px; margin-top: 24px;">Brightlife Self Help Group • Treasury</p>' +
-            "</div>",
+          htmlBody: borrowerHtml,
         });
       } catch (eMailB) {
         console.error("notifyLoanDisbursed_ borrower email error: " + eMailB.message);
@@ -2267,47 +2489,71 @@ function notifyLoanDisbursed_(loanId, borrowerName, borrowerMemberId, borrowerEm
 
     // 2. Copy-notify Guarantors
     try {
-      const gSheet = ss.getSheetByName(SHEETS.GUARANTORS);
-      if (gSheet && gSheet.getLastRow() > 1) {
-        const gVals = gSheet.getDataRange().getValues();
-        const gCol = getHeaderMap_(gVals[0]);
-        const gLidCol = gCol["Loan ID"];
-        const gMidCol = gCol["Member ID"];
-        const gNameCol = gCol["Guarantor Name"];
-        const gAmtCol = gCol["Guaranteed Amount"];
+      const ss = typeof getSpreadsheet_ === "function" ? getSpreadsheet_() : (typeof SpreadsheetApp !== "undefined" && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+      if (ss) {
+        const gSheet = ss.getSheetByName(SHEETS.GUARANTORS);
+        if (gSheet && gSheet.getLastRow() > 1) {
+          const gVals = gSheet.getDataRange().getValues();
+          const gCol = typeof getHeaderMap_ === "function" ? getHeaderMap_(gVals[0]) : {};
+          const gLidCol = gCol["Loan ID"];
+          const gMidCol = gCol["Member ID"];
+          const gNameCol = gCol["Guarantor Name"];
+          const gAmtCol = gCol["Guaranteed Amount"];
 
-        if (gLidCol !== undefined && gMidCol !== undefined) {
-          for (let gr = 1; gr < gVals.length; gr++) {
-            if (String(gVals[gr][gLidCol] || "").trim().toLowerCase() === loanId.toLowerCase()) {
-              const gMid = String(gVals[gr][gMidCol] || "").trim();
-              const gName = gNameCol !== undefined ? String(gVals[gr][gNameCol] || "").trim() : "";
-              const gPledged = gAmtCol !== undefined ? (Number(gVals[gr][gAmtCol]) || 0) : 0;
-              const formattedPledged = "KES " + gPledged.toLocaleString("en-US", { minimumFractionDigits: 2 });
+          if (gLidCol !== undefined && gMidCol !== undefined) {
+            for (let gr = 1; gr < gVals.length; gr++) {
+              if (String(gVals[gr][gLidCol] || "").trim().toLowerCase() === loanId.toLowerCase()) {
+                const gMid = String(gVals[gr][gMidCol] || "").trim();
+                let gName = gNameCol !== undefined ? String(gVals[gr][gNameCol] || "").trim() : "";
+                const gPledged = gAmtCol !== undefined ? (Number(gVals[gr][gAmtCol]) || 0) : 0;
+                const formattedPledged = formatLoanCurrency_(gPledged);
 
-              let gEmail = "";
-              try {
-                const gContact = typeof getMemberContactAndFinancials_ === "function"
-                  ? getMemberContactAndFinancials_(gMid || gName)
-                  : null;
-                if (gContact && gContact.email) {
-                  gEmail = String(gContact.email).trim().toLowerCase();
+                let gEmail = "";
+                try {
+                  const gContact = typeof getMemberContactAndFinancials_ === "function"
+                    ? getMemberContactAndFinancials_(gMid || gName)
+                    : null;
+                  if (gContact) {
+                    if (gContact.email) gEmail = String(gContact.email).trim().toLowerCase();
+                    if (!gName && (gContact.fullName || gContact.name)) gName = gContact.fullName || gContact.name;
+                  }
+                } catch (eGC) {}
+
+                if (gEmail && gEmail.indexOf("@") !== -1) {
+                  const resolvedGuarantor = gMid ? (gName ? (gName + " (" + gMid + ")") : gMid) : (gName || "Guarantor");
+                  const guarantorHtml = buildLoanBrandedEmail_({
+                    title: "BRIGHTLIFE SELF HELP GROUP",
+                    subtitle: "Treasury & Credit Committee",
+                    badgeText: "Guarantee Activated",
+                    badgeVariant: "emerald",
+                    preheader: "Guarantee Activated: Loan #" + loanId + " for " + resolvedBorrower + " has been disbursed.",
+                    heading: "Loan Guarantee Activated",
+                    recipientGreeting: "Dear " + resolvedGuarantor + ",",
+                    summaryText: "This notice confirms that the loan application for <strong>" + escapeLoanHtml_(resolvedBorrower) + "</strong> (Loan ID: <strong>#" + escapeLoanHtml_(loanId) + "</strong>) has been disbursed. Your guarantee commitment of <strong>" + formattedPledged + "</strong> is now <strong>Active</strong>.",
+                    details: [
+                      { label: "Loan ID", value: loanId, isMono: true },
+                      { label: "Borrower", value: resolvedBorrower },
+                      { label: "Total Facility Disbursed", value: formattedAmt },
+                      { label: "Your Guaranteed Pledge", value: formattedPledged, highlight: true },
+                      { label: "Guarantee Status", value: "Active Commitment" },
+                      { label: "Activation Date", value: dateStr },
+                    ],
+                    calloutTitle: "Encumbrance Notice",
+                    calloutText: "Your pledged savings up to " + formattedPledged + " will remain lien-encumbered until the borrower completes repayment in accordance with group bylaws.",
+                    calloutVariant: "info",
+                    ctaText: "View My Guarantees in Portal",
+                    ctaUrl: "https://delinktech.github.io/brightlife/",
+                    footerCommittee: "Brightlife Self Help Group • Treasury",
+                    footerNotice: "Thank you for empowering fellow members through collective mutual security.",
+                  });
+
+                  MailApp.sendEmail({
+                    to: gEmail,
+                    subject: "Brightlife SHG - Loan Guarantee Activated #" + loanId,
+                    name: "Brightlife SHG Treasury",
+                    htmlBody: guarantorHtml,
+                  });
                 }
-              } catch (eGC) {}
-
-              if (gEmail && gEmail.indexOf("@") !== -1) {
-                MailApp.sendEmail({
-                  to: gEmail,
-                  subject: "Brightlife SHG - Loan Guarantee Activated #" + loanId,
-                  name: "Brightlife SHG Treasury",
-                  htmlBody:
-                    '<div style="font-family: Arial, sans-serif; max-width: 600px; color: #1e293b; padding: 20px;">' +
-                    '<h2 style="color: #0f172a; border-bottom: 2px solid #2563eb; padding-bottom: 8px;">Loan Guarantee Activated</h2>' +
-                    "<p>Dear " + (gName || "Guarantor") + ",</p>" +
-                    "<p>This is to confirm that the loan for <strong>" + (borrowerName || "Member") + "</strong> (Loan ID: <strong>#" + loanId + "</strong>) has been disbursed.</p>" +
-                    "<p>Your guarantee commitment of <strong>" + formattedPledged + "</strong> is now <strong>Active</strong>.</p>" +
-                    '<p style="color: #64748b; font-size: 12px; margin-top: 24px;">Brightlife Self Help Group • Treasury</p>' +
-                    "</div>",
-                });
               }
             }
           }
@@ -2328,25 +2574,292 @@ function notifyLoanRejected_(loanId, borrowerName, borrowerMemberId, borrowerEma
   try {
     if (typeof MailApp === "undefined") return;
 
-    if (borrowerEmail && borrowerEmail.indexOf("@") !== -1) {
+    const resolvedBorrower = resolveBorrowerNameForNotification_(borrowerName, borrowerMemberId);
+    const dateStr = formatLoanDate_(new Date());
+
+    let targetBorrowerEmail = borrowerEmail;
+    if ((!targetBorrowerEmail || targetBorrowerEmail.indexOf("@") === -1) && typeof getMemberContactAndFinancials_ === "function") {
+      try {
+        const c = getMemberContactAndFinancials_(borrowerMemberId || borrowerName);
+        if (c && c.email) targetBorrowerEmail = c.email;
+      } catch (eB) {}
+    }
+
+    if (targetBorrowerEmail && targetBorrowerEmail.indexOf("@") !== -1) {
+      const rejectedHtml = buildLoanBrandedEmail_({
+        title: "BRIGHTLIFE SELF HELP GROUP",
+        subtitle: "Governance & Credit Committee",
+        badgeText: "Application Declined",
+        badgeVariant: "crimson",
+        preheader: "Your loan application #" + loanId + " has been reviewed and declined by the Credit Committee.",
+        heading: "Loan Application Status Update",
+        recipientGreeting: "Dear " + resolvedBorrower + ",",
+        summaryText: "We regret to inform you that following evaluation by the Credit Committee, your loan application <strong>#" + escapeLoanHtml_(loanId) + "</strong> has been declined.",
+        details: [
+          { label: "Loan ID", value: loanId, isMono: true },
+          { label: "Borrower", value: resolvedBorrower },
+          { label: "Reviewed By", value: rejecterIdentifier },
+          { label: "Decision Date", value: dateStr },
+          { label: "Application Status", value: "Rejected", valueColor: "#b91c1c" },
+        ],
+        calloutTitle: "Reason for Decision",
+        calloutText: reason || "Does not meet group credit appraisal criteria.",
+        calloutVariant: "danger",
+        ctaText: "Open Brightlife Portal",
+        ctaUrl: "https://delinktech.github.io/brightlife/",
+        footerCommittee: "Brightlife Self Help Group • Governance & Credit Committee",
+        footerNotice: "Any savings pledged by your guarantors for this application have been released and unencumbered. If you require further clarification, please reach out to group leadership.",
+      });
+
       MailApp.sendEmail({
-        to: borrowerEmail,
+        to: targetBorrowerEmail,
         subject: "Brightlife SHG - Loan Application #" + loanId + " Status Update",
         name: "Brightlife SHG Credit Committee",
-        htmlBody:
-          '<div style="font-family: Arial, sans-serif; max-width: 600px; color: #1e293b; padding: 20px;">' +
-          '<h2 style="color: #0f172a; border-bottom: 2px solid #dc2626; padding-bottom: 8px;">Loan Application Update</h2>' +
-          "<p>Dear " + (borrowerName || "Member") + ",</p>" +
-          "<p>We regret to inform you that your loan application <strong>#" + loanId + "</strong> has been <strong>Rejected</strong>.</p>" +
-          '<p style="background: #fef2f2; border-left: 4px solid #dc2626; padding: 10px; margin: 15px 0;"><strong>Reason:</strong> ' + reason + "</p>" +
-          "<p>Any savings pledged by your guarantors for this application have been released.</p>" +
-          "<p>If you have any questions or require clarification, please reach out to the group leadership.</p>" +
-          '<p style="color: #64748b; font-size: 12px; margin-top: 24px;">Brightlife Self Help Group • Credit Committee</p>' +
-          "</div>",
+        htmlBody: rejectedHtml,
       });
     }
   } catch (err) {
     console.error("notifyLoanRejected_ error: " + err.message);
+  }
+}
+
+/**
+ * Dispatches notification when a new loan application is submitted.
+ * Confirms receipt to the borrower and alerts the Credit Committee.
+ */
+function notifyLoanApplicationSubmitted_(loanId, borrowerName, borrowerMemberId, borrowerEmail, requestedAmount, tenorMonths, validGuarantors) {
+  try {
+    if (typeof MailApp === "undefined") return;
+
+    const resolvedBorrower = resolveBorrowerNameForNotification_(borrowerName, borrowerMemberId);
+    const formattedAmt = formatLoanCurrency_(requestedAmount);
+    const dateStr = formatLoanDate_(new Date());
+    const gCount = Array.isArray(validGuarantors) ? validGuarantors.length : 0;
+    const tenorLabel = tenorMonths ? (tenorMonths + " Month" + (tenorMonths > 1 ? "s" : "")) : "Standard";
+
+    // 1. Borrower Confirmation
+    let targetBorrowerEmail = borrowerEmail;
+    if ((!targetBorrowerEmail || targetBorrowerEmail.indexOf("@") === -1) && typeof getMemberContactAndFinancials_ === "function") {
+      try {
+        const c = getMemberContactAndFinancials_(borrowerMemberId || borrowerName);
+        if (c && c.email) targetBorrowerEmail = c.email;
+      } catch (eB) {}
+    }
+
+    if (targetBorrowerEmail && targetBorrowerEmail.indexOf("@") !== -1) {
+      try {
+        const borrowerHtml = buildLoanBrandedEmail_({
+          title: "BRIGHTLIFE SELF HELP GROUP",
+          subtitle: "Governance & Credit Committee",
+          badgeText: "Application Received",
+          badgeVariant: "emerald",
+          preheader: "Your loan application #" + loanId + " for " + formattedAmt + " has been received and queued for review.",
+          heading: "Loan Application Received",
+          recipientGreeting: "Dear " + resolvedBorrower + ",",
+          summaryText: "Your loan application <strong>#" + escapeLoanHtml_(loanId) + "</strong> has been submitted successfully and queued for Credit Committee appraisal.",
+          details: [
+            { label: "Loan ID", value: loanId, isMono: true },
+            { label: "Borrower", value: resolvedBorrower },
+            { label: "Requested Facility", value: formattedAmt, highlight: true },
+            { label: "Repayment Tenor", value: tenorLabel },
+            { label: "Nominated Guarantors", value: gCount > 0 ? (gCount + " Member(s)") : "0 (Self-Secured)" },
+            { label: "Submission Date", value: dateStr },
+            { label: "Status", value: "Pending Review" },
+          ],
+          calloutTitle: "Next Steps",
+          calloutText: gCount > 0
+            ? "Your nominated guarantors have been alerted. Once guarantor pledges are confirmed, the Credit Committee will review and appraise your application."
+            : "Your loan is 100% self-secured by your personal savings. Your application has been queued directly for Credit Committee appraisal.",
+          calloutVariant: "info",
+          ctaText: "Track Application in Portal",
+          ctaUrl: "https://delinktech.github.io/brightlife/",
+          footerCommittee: "Brightlife Self Help Group • Governance & Credit Committee",
+          footerNotice: "You will receive email notifications as your application progresses through the review workflow.",
+        });
+
+        MailApp.sendEmail({
+          to: targetBorrowerEmail,
+          subject: "Brightlife SHG - Loan Application #" + loanId + " Received",
+          name: "Brightlife SHG Credit Committee",
+          htmlBody: borrowerHtml,
+        });
+      } catch (eMailB) {
+        console.error("notifyLoanApplicationSubmitted_ borrower email error: " + eMailB.message);
+      }
+    }
+
+    // 2. Alert Credit Committee & Leadership
+    try {
+      const committeeEmails = getLoanRoleEmails_(["credit", "admin", "chair", "secretary", "treasurer"]);
+      if (committeeEmails.length > 0) {
+        const committeeHtml = buildLoanBrandedEmail_({
+          title: "BRIGHTLIFE SELF HELP GROUP",
+          subtitle: "Governance & Credit Committee",
+          badgeText: "New Application",
+          badgeVariant: "teal",
+          preheader: "New loan application #" + loanId + " submitted by " + resolvedBorrower + " for " + formattedAmt + ".",
+          heading: "New Loan Application Pending Review",
+          recipientGreeting: "Dear Credit Committee & Leadership,",
+          summaryText: "A new loan application has been submitted by <strong>" + escapeLoanHtml_(resolvedBorrower) + "</strong> and requires Credit Committee evaluation:",
+          details: [
+            { label: "Loan ID", value: loanId, isMono: true },
+            { label: "Borrower", value: resolvedBorrower },
+            { label: "Requested Amount", value: formattedAmt, highlight: true },
+            { label: "Repayment Tenor", value: tenorLabel },
+            { label: "Guarantors Attached", value: gCount > 0 ? (gCount + " Member(s)") : "0 (Self-Secured)" },
+            { label: "Submission Date", value: dateStr },
+            { label: "Workflow Status", value: "Pending Review" },
+          ],
+          ctaText: "Review Application in Portal",
+          ctaUrl: "https://delinktech.github.io/brightlife/",
+          footerCommittee: "Brightlife Self Help Group • Governance & Credit Committee",
+          footerNotice: "Please review borrower borrowing capacity and guarantor unencumbered limits in the portal.",
+        });
+
+        MailApp.sendEmail({
+          to: committeeEmails.join(","),
+          subject: "Brightlife SHG - New Loan Application #" + loanId + " Pending Review",
+          name: "Brightlife SHG Credit Committee",
+          htmlBody: committeeHtml,
+        });
+      }
+    } catch (eMailC) {
+      console.error("notifyLoanApplicationSubmitted_ committee email error: " + eMailC.message);
+    }
+  } catch (err) {
+    console.error("notifyLoanApplicationSubmitted_ error: " + err.message);
+  }
+}
+
+/**
+ * Dispatches notification to each nominated guarantor when a loan is requested.
+ */
+function notifyGuarantorsRequested_(loanId, borrowerName, borrowerMemberId, validGuarantors, requestedAmount) {
+  try {
+    if (typeof MailApp === "undefined") return;
+    if (!Array.isArray(validGuarantors) || validGuarantors.length === 0) return;
+
+    const resolvedBorrower = resolveBorrowerNameForNotification_(borrowerName, borrowerMemberId);
+    const formattedFacility = formatLoanCurrency_(requestedAmount);
+    const dateStr = formatLoanDate_(new Date());
+
+    validGuarantors.forEach(function (g) {
+      try {
+        const gMid = String(g.memberId || g.id || "").trim();
+        const gAmt = Number(g.amount || g.guaranteedAmount) || 0;
+        const formattedPledged = formatLoanCurrency_(gAmt);
+        let gEmail = g.email || "";
+        let gName = g.name || g.fullName || "";
+
+        if ((!gEmail || !gName) && typeof getMemberContactAndFinancials_ === "function") {
+          try {
+            const contact = getMemberContactAndFinancials_(gMid);
+            if (contact) {
+              if (!gEmail && contact.email) gEmail = contact.email;
+              if (!gName) gName = contact.fullName || contact.name || "";
+            }
+          } catch (eC) {}
+        }
+
+        if (gEmail && gEmail.indexOf("@") !== -1) {
+          const resolvedGuarantor = gMid ? (gName ? (gName + " (" + gMid + ")") : gMid) : (gName || "Member");
+          const guarantorHtml = buildLoanBrandedEmail_({
+            title: "BRIGHTLIFE SELF HELP GROUP",
+            subtitle: "Governance & Credit Committee",
+            badgeText: "Guarantor Nomination",
+            badgeVariant: "amber",
+            preheader: "Guarantor Request: " + resolvedBorrower + " has nominated you as a guarantor for loan #" + loanId + ".",
+            heading: "Loan Guarantor Nomination Request",
+            recipientGreeting: "Dear " + resolvedGuarantor + ",",
+            summaryText: "You have been nominated as a loan guarantor by <strong>" + escapeLoanHtml_(resolvedBorrower) + "</strong> for loan application <strong>#" + escapeLoanHtml_(loanId) + "</strong>.",
+            details: [
+              { label: "Loan ID", value: loanId, isMono: true },
+              { label: "Borrower", value: resolvedBorrower },
+              { label: "Total Facility Amount", value: formattedFacility },
+              { label: "Requested Guarantee", value: formattedPledged, highlight: true },
+              { label: "Nomination Date", value: dateStr },
+              { label: "Guarantee Status", value: "Pending Review & Activation" },
+            ],
+            calloutTitle: "Commitment Notice",
+            calloutText: "Under Brightlife SHG bylaws, your pledged savings (" + formattedPledged + ") will be lien-encumbered upon loan disbursement until the borrower completes repayment.",
+            calloutVariant: "warning",
+            ctaText: "Review Guarantee in Portal",
+            ctaUrl: "https://delinktech.github.io/brightlife/",
+            footerCommittee: "Brightlife Self Help Group • Governance & Credit Committee",
+            footerNotice: "If you did not authorize this nomination or have concerns, please contact the Credit Committee.",
+          });
+
+          MailApp.sendEmail({
+            to: gEmail,
+            subject: "Brightlife SHG - Guarantor Request: Loan #" + loanId + " (" + resolvedBorrower + ")",
+            name: "Brightlife SHG Governance",
+            htmlBody: guarantorHtml,
+          });
+        }
+      } catch (eSingleG) {
+        console.error("notifyGuarantorsRequested_ single guarantor error: " + eSingleG.message);
+      }
+    });
+  } catch (err) {
+    console.error("notifyGuarantorsRequested_ error: " + err.message);
+  }
+}
+
+/**
+ * Dispatches notification when a guarantor updates their guarantee commitment.
+ */
+function notifyGuarantorAction_(loanId, borrowerName, borrowerMemberId, guarantorName, guarantorMemberId, action, remarks) {
+  try {
+    if (typeof MailApp === "undefined") return;
+
+    const resolvedBorrower = resolveBorrowerNameForNotification_(borrowerName, borrowerMemberId);
+    const resolvedGuarantor = guarantorMemberId ? (guarantorName ? (guarantorName + " (" + guarantorMemberId + ")") : guarantorMemberId) : (guarantorName || "Guarantor");
+    const dateStr = formatLoanDate_(new Date());
+    const isEndorsed = String(action || "").toLowerCase() === "endorsed";
+
+    // Notify Borrower
+    let targetBorrowerEmail = "";
+    if (typeof getMemberContactAndFinancials_ === "function") {
+      try {
+        const c = getMemberContactAndFinancials_(borrowerMemberId || borrowerName);
+        if (c && c.email) targetBorrowerEmail = c.email;
+      } catch (eB) {}
+    }
+
+    if (targetBorrowerEmail && targetBorrowerEmail.indexOf("@") !== -1) {
+      const updateHtml = buildLoanBrandedEmail_({
+        title: "BRIGHTLIFE SELF HELP GROUP",
+        subtitle: "Governance & Credit Committee",
+        badgeText: isEndorsed ? "Guarantee Endorsed" : "Guarantee " + action,
+        badgeVariant: isEndorsed ? "emerald" : "amber",
+        preheader: "Guarantor update: " + resolvedGuarantor + " has " + String(action || "").toLowerCase() + " their guarantee for loan #" + loanId + ".",
+        heading: "Guarantor Status Update",
+        recipientGreeting: "Dear " + resolvedBorrower + ",",
+        summaryText: "A guarantor has updated their commitment for your loan application <strong>#" + escapeLoanHtml_(loanId) + "</strong>.",
+        details: [
+          { label: "Loan ID", value: loanId, isMono: true },
+          { label: "Borrower", value: resolvedBorrower },
+          { label: "Guarantor", value: resolvedGuarantor },
+          { label: "Guarantee Action", value: action },
+          { label: "Update Date", value: dateStr },
+        ],
+        calloutTitle: remarks ? "Guarantor Remarks" : "",
+        calloutText: remarks || "",
+        calloutVariant: isEndorsed ? "success" : "warning",
+        ctaText: "Track Application in Portal",
+        ctaUrl: "https://delinktech.github.io/brightlife/",
+        footerCommittee: "Brightlife Self Help Group • Governance & Credit Committee",
+      });
+
+      MailApp.sendEmail({
+        to: targetBorrowerEmail,
+        subject: "Brightlife SHG - Guarantor " + action + ": Loan #" + loanId,
+        name: "Brightlife SHG Governance",
+        htmlBody: updateHtml,
+      });
+    }
+  } catch (err) {
+    console.error("notifyGuarantorAction_ error: " + err.message);
   }
 }
 
