@@ -340,7 +340,9 @@ function getMemberContactAndFinancials_(memberIdOrName) {
 
   return {
     id: mId,
+    memberId: mId,
     name: mName,
+    fullName: mName,
     phone: mPhone,
     cleanPhone: normalizeKenyanPhone_(mPhone),
     email: mEmail,
@@ -350,6 +352,261 @@ function getMemberContactAndFinancials_(memberIdOrName) {
     status: mStatus,
     guaranteed: mGuaranteed,
   };
+}
+
+/**
+ * Resolves borrower display name into standard full format: "Full Name (Member ID)".
+ * Prevents raw Member ID from being shown as the name (e.g. resolves "BLM16-019" to "Derick Mwangi Wanjiru (BLM16-019)").
+ *
+ * @param {string} borrowerName - Stored or passed borrower name (might be blank or raw member ID)
+ * @param {string} borrowerMemberId - Borrower Member ID (e.g. "BLM16-019")
+ * @return {string} Fully resolved name, e.g. "Derick Mwangi Wanjiru (BLM16-019)"
+ */
+function resolveBorrowerDisplayName_(borrowerName, borrowerMemberId) {
+  let name = String(borrowerName || "").trim();
+  const mid = String(borrowerMemberId || "").trim();
+
+  // Check if name is blank, or identical to member ID, or looks like a bare member ID (e.g. BLM16-019, BL25-001)
+  const isBareId = !name || (mid && name.toLowerCase() === mid.toLowerCase()) || /^BL[A-Za-z0-9-]*$/i.test(name);
+  if (isBareId && (mid || name)) {
+    const searchId = mid || name;
+    try {
+      if (typeof getMemberContactAndFinancials_ === "function") {
+        const contact = getMemberContactAndFinancials_(searchId);
+        if (contact && (contact.fullName || contact.name)) {
+          name = String(contact.fullName || contact.name).trim();
+        }
+      }
+    } catch (e) {
+      // ignore lookup error
+    }
+  }
+
+  // If name is still empty, fall back to mid
+  if (!name) return mid || "Member";
+
+  // If name already contains member ID in parentheses or brackets (e.g. "Derick Mwangi Wanjiru (BLM16-019)"), return as is
+  if (mid && (name.toUpperCase().indexOf(mid.toUpperCase()) !== -1 || /\(BL[A-Za-z0-9-]+\)/i.test(name))) {
+    return name;
+  }
+
+  // If mid is present, format as "Full Name (Member ID)"
+  if (mid) {
+    return name + " (" + mid + ")";
+  }
+
+  return name;
+}
+
+/**
+ * Standardized Brightlife SHG Branded HTML Email Template Generator.
+ * Conforms to Brightlife Brand Theme:
+ * - Deep emerald and forest tones (#0f766e, #059669, #10b981, #064e3b)
+ * - Responsive card wrapper (max-width: 600px, bg: #ffffff, border: 1px solid #e2e8f0, radius: 12px)
+ * - Outer container with clean background (#f8fafc)
+ * - Branded header with Brightlife SHG crest/logo title and clear action badges
+ * - Key-value details table with subtle borders, muted gray labels (#64748b) and bold dark values (#0f172a)
+ * - Prominent bulletproof CTA button linking to https://delinktech.github.io/brightlife/
+ * - Committee & governance footer with confidentiality notice and copyright
+ * - Strict HTML email client compatibility (nested tables, inline styles, dark mode media query)
+ *
+ * @param {Object} opts
+ * @param {string} [opts.title="BRIGHTLIFE SELF HELP GROUP"] Header title
+ * @param {string} [opts.subtitle="Governance & Credit Committee"] Header subtitle
+ * @param {string} [opts.badgeText] Status badge text (e.g. "Action Required", "Facility Disbursed")
+ * @param {string} [opts.badgeVariant="emerald"] Badge variant ('emerald', 'amber', 'teal', 'blue', 'crimson')
+ * @param {string} [opts.badgeColor] Custom badge background color (optional)
+ * @param {string} [opts.preheader] Email client inbox preview preheader snippet
+ * @param {string} [opts.heading] Main card heading, e.g. "Action Required: Loan Disbursement Authorization"
+ * @param {string} [opts.recipientGreeting] E.g. "Dear Derick," or "Dear Committee Member,"
+ * @param {string} [opts.summaryText] Intro explanatory text paragraph
+ * @param {Array<{label: string, value: string, highlight?: boolean, isMono?: boolean, valueColor?: string, isHtml?: boolean}>} [opts.details] Key-value table items
+ * @param {string} [opts.calloutTitle] E.g. "Review Notes", "Rejection Reason", "Payment Reference"
+ * @param {string} [opts.calloutText] Content of callout box
+ * @param {string} [opts.calloutVariant="info"] Callout theme: 'info', 'warning', 'danger', 'success'
+ * @param {string} [opts.ctaText="Open Brightlife Portal"] CTA button text
+ * @param {string} [opts.ctaUrl="https://delinktech.github.io/brightlife/"] CTA button URL
+ * @param {string} [opts.footerCommittee="Brightlife Self Help Group • Governance & Credit Committee"]
+ * @param {string} [opts.footerNotice] Additional notice or instructions
+ * @return {string} Full responsive HTML string
+ */
+function buildBrandedEmailTemplate_(opts) {
+  opts = opts || {};
+  const title = opts.title || "BRIGHTLIFE SELF HELP GROUP";
+  const subtitle = opts.subtitle || "Governance & Credit Committee";
+  const badgeText = opts.badgeText || "";
+  const badgeVariant = opts.badgeVariant || "emerald";
+  const preheader = opts.preheader || "";
+  const heading = opts.heading || "";
+  const recipientGreeting = opts.recipientGreeting || "";
+  const summaryText = opts.summaryText || "";
+  const details = Array.isArray(opts.details) ? opts.details : [];
+  const calloutTitle = opts.calloutTitle || "";
+  const calloutText = opts.calloutText || "";
+  const calloutVariant = opts.calloutVariant || "info";
+  const ctaText = opts.ctaText || "Open Brightlife Portal";
+  const ctaUrl = opts.ctaUrl || "https://delinktech.github.io/brightlife/";
+  const footerCommittee = opts.footerCommittee || "Brightlife Self Help Group • Governance & Credit Committee";
+  const footerNotice = opts.footerNotice || "";
+
+  // Badge styling map
+  const badgeStyles = {
+    amber: { bg: "#fef3c7", color: "#92400e", border: "#fde68a" },
+    emerald: { bg: "#dcfce7", color: "#166534", border: "#bbf7d0" },
+    teal: { bg: "#ccfbf1", color: "#0f766e", border: "#99f6e4" },
+    blue: { bg: "#e0f2fe", color: "#0369a1", border: "#bae6fd" },
+    crimson: { bg: "#fee2e2", color: "#991b1b", border: "#fecaca" },
+  };
+  const bStyle = badgeStyles[badgeVariant] || (opts.badgeColor ? { bg: opts.badgeColor, color: "#ffffff", border: opts.badgeColor } : badgeStyles.emerald);
+
+  // Callout styling map
+  const calloutStyles = {
+    warning: { bg: "#fffbeb", border: "#fde68a", titleColor: "#92400e", textColor: "#78350f" },
+    danger: { bg: "#fef2f2", border: "#fecaca", titleColor: "#991b1b", textColor: "#7f1d1d" },
+    success: { bg: "#f0fdf4", border: "#bbf7d0", titleColor: "#166534", textColor: "#14532d" },
+    info: { bg: "#f8fafc", border: "#e2e8f0", titleColor: "#0f172a", textColor: "#334155" },
+  };
+  const cStyle = calloutStyles[calloutVariant] || calloutStyles.info;
+
+  // Render details table
+  let detailsRowsHtml = "";
+  if (details.length > 0) {
+    detailsRowsHtml = details.map(function (item, idx) {
+      const isLast = idx === details.length - 1;
+      const borderBottomStyle = isLast ? "" : "border-bottom: 1px solid #f1f5f9;";
+      const bgStyle = idx % 2 === 1 ? "background-color: #fafbfc;" : "background-color: #ffffff;";
+      const valColor = item.valueColor || (item.highlight ? "#047857" : "#0f172a");
+      const fontFam = item.isMono ? "font-family: SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;" : "";
+      const fontWt = item.highlight ? "700" : "600";
+      const renderedVal = item.isHtml ? item.value : escapeHtml_(item.value);
+
+      return (
+        '<tr style="' + bgStyle + '">' +
+          '<td style="padding: 11px 16px; font-size: 13px; color: #64748b; font-weight: 500; ' + borderBottomStyle + ' width: 38%; vertical-align: top;">' +
+            escapeHtml_(item.label) +
+          '</td>' +
+          '<td style="padding: 11px 16px; font-size: 13px; color: ' + valColor + '; font-weight: ' + fontWt + '; text-align: right; ' + borderBottomStyle + ' ' + fontFam + ' vertical-align: top;">' +
+            renderedVal +
+          '</td>' +
+        '</tr>'
+      );
+    }).join("");
+  }
+
+  // Preheader snippet for inbox preview
+  const preheaderHtml = preheader
+    ? '<div style="display:none; font-size:1px; color:#f8fafc; line-height:1px; max-height:0px; max-width:0px; opacity:0; overflow:hidden;">' +
+        escapeHtml_(preheader) +
+        '&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;' +
+      '</div>'
+    : "";
+
+  // Callout box
+  const calloutHtml = calloutText
+    ? '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 18px 0; border: 1px solid ' + cStyle.border + '; border-left: 4px solid ' + cStyle.titleColor + '; background-color: ' + cStyle.bg + '; border-radius: 6px; overflow: hidden;">' +
+        '<tr>' +
+          '<td style="padding: 12px 16px;">' +
+            (calloutTitle ? '<div style="font-size: 12px; font-weight: 700; color: ' + cStyle.titleColor + '; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">' + escapeHtml_(calloutTitle) + '</div>' : '') +
+            '<div style="font-size: 13px; color: ' + cStyle.textColor + '; line-height: 1.5;">' + escapeHtml_(calloutText) + '</div>' +
+          '</td>' +
+        '</tr>' +
+      '</table>'
+    : "";
+
+  // Bulletproof CTA Button
+  const ctaHtml = ctaText && ctaUrl
+    ? '<table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin: 26px auto 10px auto;">' +
+        '<tr>' +
+          '<td align="center" style="border-radius: 8px; background-color: #059669;">' +
+            '<a href="' + escapeHtml_(ctaUrl) + '" target="_blank" rel="noopener noreferrer" style="font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; color: #ffffff; text-decoration: none; border-radius: 8px; padding: 13px 30px; border: 1px solid #059669; display: inline-block; font-weight: 600; letter-spacing: 0.3px; box-shadow: 0 2px 4px rgba(5, 150, 105, 0.25);">' +
+              escapeHtml_(ctaText) + ' &rarr;' +
+            '</a>' +
+          '</td>' +
+        '</tr>' +
+      '</table>'
+    : "";
+
+  return '<!DOCTYPE html>' +
+'<html lang="en">' +
+'<head>' +
+  '<meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
+  '<meta name="color-scheme" content="light dark">' +
+  '<meta name="supported-color-schemes" content="light dark">' +
+  '<title>' + escapeHtml_(heading || title) + '</title>' +
+  '<style>' +
+    ':root { color-scheme: light dark; supported-color-schemes: light dark; }' +
+    'body, table, td, p, a, li, blockquote { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }' +
+    'table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }' +
+    'img { -ms-interpolation-mode: bicubic; border: 0; outline: none; text-decoration: none; }' +
+    '@media (prefers-color-scheme: dark) {' +
+      '.bl-outer-bg { background-color: #0b1324 !important; }' +
+      '.bl-card { background-color: #1e293b !important; border-color: #334155 !important; }' +
+      '.bl-heading { color: #f8fafc !important; }' +
+      '.bl-summary { color: #cbd5e1 !important; }' +
+      '.bl-table-wrap { border-color: #334155 !important; background-color: #1e293b !important; }' +
+      '.bl-footer-bg { background-color: #0f172a !important; border-color: #334155 !important; }' +
+      '.bl-footer-text { color: #94a3b8 !important; }' +
+    '}' +
+  '</style>' +
+'</head>' +
+'<body class="bl-outer-bg" style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; line-height: 1.5;">' +
+  preheaderHtml +
+  '<table role="presentation" class="bl-outer-bg" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f8fafc; padding: 24px 12px; margin: 0;">' +
+    '<tr>' +
+      '<td align="center">' +
+        '<!-- Inner Card (max-width: 600px) -->' +
+        '<table role="presentation" class="bl-card" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 600px; width: 100%; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03); border: 1px solid #e2e8f0; margin: 0 auto;">' +
+          '<!-- Brand Header Banner -->' +
+          '<tr>' +
+            '<td style="background-color: #064e3b; background: linear-gradient(135deg, #064e3b 0%, #047857 50%, #0f766e 100%); padding: 28px 24px 24px 24px; text-align: center;">' +
+              '<!-- Crest / Emblem Icon -->' +
+              '<table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin: 0 auto 10px auto;">' +
+                '<tr>' +
+                  '<td align="center" style="width: 44px; height: 44px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.16); border: 1.5px solid rgba(255, 255, 255, 0.35); text-align: center; vertical-align: middle; font-size: 20px; line-height: 44px;">' +
+                    '🌿' +
+                  '</td>' +
+                '</tr>' +
+              '</table>' +
+              '<!-- Group Title -->' +
+              '<h1 style="margin: 0; color: #ffffff; font-size: 20px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;">' +
+                escapeHtml_(title) +
+              '</h1>' +
+              '<!-- Subtitle -->' +
+              '<p style="margin: 4px 0 0 0; color: #a7f3d0; font-size: 13px; font-weight: 500; letter-spacing: 0.3px;">' +
+                escapeHtml_(subtitle) +
+              '</p>' +
+              '<!-- Status Badge Pill -->' +
+              (badgeText ? '<div style="margin-top: 14px;"><span style="display: inline-block; background-color: ' + bStyle.bg + '; color: ' + bStyle.color + '; border: 1px solid ' + bStyle.border + '; border-radius: 20px; padding: 5px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px;">' + escapeHtml_(badgeText) + '</span></div>' : '') +
+            '</td>' +
+          '</tr>' +
+          '<!-- Main Content Body -->' +
+          '<tr>' +
+            '<td style="padding: 28px 24px 20px 24px;">' +
+              (heading ? '<h2 class="bl-heading" style="margin: 0 0 14px 0; color: #0f172a; font-size: 18px; font-weight: 700; letter-spacing: -0.2px;">' + escapeHtml_(heading) + '</h2>' : '') +
+              (recipientGreeting ? '<p class="bl-summary" style="margin: 0 0 10px 0; color: #334155; font-size: 14px; font-weight: 600;">' + escapeHtml_(recipientGreeting) + '</p>' : '') +
+              (summaryText ? '<p class="bl-summary" style="margin: 0 0 18px 0; color: #334155; font-size: 14px; line-height: 1.6;">' + escapeHtml_(summaryText) + '</p>' : '') +
+              (detailsRowsHtml ? '<div style="margin: 18px 0;"><table role="presentation" class="bl-table-wrap" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e2e8f0; border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; background-color: #ffffff;">' + detailsRowsHtml + '</table></div>' : '') +
+              calloutHtml +
+              ctaHtml +
+            '</td>' +
+          '</tr>' +
+          '<!-- Professional Footer -->' +
+          '<tr>' +
+            '<td class="bl-footer-bg" style="background-color: #f8fafc; padding: 20px 24px; text-align: center; border-top: 1px solid #e2e8f0;">' +
+              '<p class="bl-footer-text" style="margin: 0; font-size: 12px; font-weight: 600; color: #475569;">' + escapeHtml_(footerCommittee) + '</p>' +
+              (footerNotice ? '<p class="bl-footer-text" style="margin: 6px 0 0 0; font-size: 12px; color: #64748b;">' + escapeHtml_(footerNotice) + '</p>' : '') +
+              '<p class="bl-footer-text" style="margin: 8px 0 0 0; font-size: 11px; color: #64748b;">Brightlife Portal: <a href="https://delinktech.github.io/brightlife/" target="_blank" style="color: #059669; text-decoration: underline; font-weight: 500;">delinktech.github.io/brightlife</a></p>' +
+              '<p class="bl-footer-text" style="margin: 10px 0 0 0; font-size: 11px; color: #94a3b8; line-height: 1.4;">This is an automated notification from the Brightlife SHG Core System. Confidential &amp; intended solely for authorized Brightlife SHG members and leadership.</p>' +
+              '<p class="bl-footer-text" style="margin: 8px 0 0 0; font-size: 11px; color: #94a3b8;">&copy; 2026 Brightlife Self Help Group • Nairobi, Kenya • Together We Prosper</p>' +
+            '</td>' +
+          '</tr>' +
+        '</table>' +
+      '</td>' +
+    '</tr>' +
+  '</table>' +
+'</body>' +
+'</html>';
 }
 
 /**
