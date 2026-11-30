@@ -83,9 +83,32 @@ function getLoansData(page, limit) {
     const start = (currentPage - 1) * pageLimit;
     const tz = ss.getSpreadsheetTimeZone();
 
+    // Build member lookup map to guarantee borrower name is never empty if Member ID is present
+    var memberNameMap = {};
+    try {
+      var mSheet = ss.getSheetByName(SHEETS.MEMBERS);
+      if (mSheet && mSheet.getLastRow() > 1) {
+        var mVals = mSheet.getDataRange().getValues();
+        var mCol = getHeaderMap_(mVals[0]);
+        for (var mi = 1; mi < mVals.length; mi++) {
+          var mRowMid = String(mVals[mi][mCol["Member ID"]] || "").trim().toLowerCase();
+          if (!mRowMid) continue;
+          var mFirst = mCol["First Name"] !== undefined ? String(mVals[mi][mCol["First Name"]] || "").trim() : "";
+          var mLast = mCol["Last Name"] !== undefined ? String(mVals[mi][mCol["Last Name"]] || "").trim() : "";
+          var mFull = mCol["Full Name"] !== undefined && mVals[mi][mCol["Full Name"]]
+            ? String(mVals[mi][mCol["Full Name"]]).trim()
+            : [mFirst, mLast].filter(Boolean).join(" ");
+          memberNameMap[mRowMid] = mFull || mRowMid;
+        }
+      }
+    } catch (eM) {}
+
     const loans = allRows.slice(start, start + pageLimit).map(function (row) {
-      var borrower = row[col["Borrower Name"]] || "";
+      var borrower = String(row[col["Borrower Name"]] || "").trim();
       var borrowerMemberId = memberIdCol !== undefined ? String(row[memberIdCol] || "").trim() : "";
+      if (!borrower && borrowerMemberId && memberNameMap[borrowerMemberId.toLowerCase()]) {
+        borrower = memberNameMap[borrowerMemberId.toLowerCase()];
+      }
       var isMyLoan = (callerMemberId && borrowerMemberId.toLowerCase() === callerMemberId) ||
                      (callerMemberName && borrower.toLowerCase().indexOf(callerMemberName) !== -1);
       return {
@@ -119,12 +142,17 @@ function getLoansData(page, limit) {
       };
     });
 
+    const paymentChannels = typeof getRegisteredPaymentChannels_ === "function"
+      ? getRegisteredPaymentChannels_(ss)
+      : ["Equity Bank", "CIC MMF", "Cash", "Mansa X", "M-Pesa"];
+
     return {
       success: true,
       loans: loans,
       totalPages: totalPages,
       totalRows: allRows.length,
       currentPage: Math.min(currentPage, totalPages),
+      paymentChannels: paymentChannels,
     };
   } catch (error) {
     return { success: false, error: error.message };
@@ -1208,6 +1236,11 @@ function submitLoanApplication(payload) {
     if (loanCol["Request Date"] !== undefined) loanRow[loanCol["Request Date"]] = new Date();
     if (loanCol["Loan ID"] !== undefined) loanRow[loanCol["Loan ID"]] = loanId;
     if (loanCol["Member ID"] !== undefined) loanRow[loanCol["Member ID"]] = borrower.memberId;
+    if (loanCol["Borrower Name"] !== undefined) {
+      loanRow[loanCol["Borrower Name"]] = (typeof hasHeaderSpillFormula_ === "function" && hasHeaderSpillFormula_(loanSheet, loanCol["Borrower Name"]))
+        ? ""
+        : (borrower.fullName || borrower.memberId);
+    }
     if (loanCol["Requested Amount"] !== undefined) loanRow[loanCol["Requested Amount"]] = requestedAmount;
     if (loanCol["Interest"] !== undefined) loanRow[loanCol["Interest"]] = interest;
     if (loanCol["Transaction Fee"] !== undefined) loanRow[loanCol["Transaction Fee"]] = fee;
@@ -2356,8 +2389,30 @@ function getLoanStatementData(loanId) {
     throw new Error("Loan record not found: " + targetLoanId);
   }
 
-  const borrowerName = String(targetRow[loanCol["Borrower Name"]] || "").trim();
+  let borrowerName = String(targetRow[loanCol["Borrower Name"]] || "").trim();
   const borrowerMemberId = memberIdCol !== undefined ? String(targetRow[memberIdCol] || "").trim() : "";
+  if (!borrowerName && borrowerMemberId) {
+    try {
+      const mSheet = ss.getSheetByName(SHEETS.MEMBERS);
+      if (mSheet && mSheet.getLastRow() > 1) {
+        const mVals = mSheet.getDataRange().getValues();
+        const mCols = getHeaderMap_(mVals[0]);
+        for (let m = 1; m < mVals.length; m++) {
+          if (String(mVals[m][mCols["Member ID"]] || "").trim().toLowerCase() === borrowerMemberId.toLowerCase()) {
+            const first = mCols["First Name"] !== undefined ? String(mVals[m][mCols["First Name"]] || "").trim() : "";
+            const last = mCols["Last Name"] !== undefined ? String(mVals[m][mCols["Last Name"]] || "").trim() : "";
+            const full = mCols["Full Name"] !== undefined && mVals[m][mCols["Full Name"]]
+              ? String(mVals[m][mCols["Full Name"]]).trim()
+              : [first, last].filter(Boolean).join(" ");
+            if (full) {
+              borrowerName = full;
+              break;
+            }
+          }
+        }
+      }
+    } catch (eM) {}
+  }
 
   // Enforce RBAC: If member-only, borrower must match caller
   if (isMemberOnly) {

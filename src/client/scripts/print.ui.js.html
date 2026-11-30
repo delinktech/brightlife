@@ -987,8 +987,20 @@
 
     const disbDate = loan.disbursedDate || loan.approvedDate || "—";
     const memberPart = loan.memberId ? " (" + escapePrintHtml(loan.memberId) + ")" : "";
+    let bName = (loan.borrower && loan.borrower !== "Borrower" && loan.borrower !== "—") ? String(loan.borrower).trim() : "";
+    if (!bName && loan.memberId && typeof currentMembers !== "undefined" && Array.isArray(currentMembers)) {
+      const m = currentMembers.find(function (x) {
+        return String(x.id || x.memberId || "").toLowerCase() === String(loan.memberId).toLowerCase();
+      });
+      if (m && (m.name || m.fullName)) {
+        bName = String(m.name || m.fullName).trim();
+      }
+    }
+    if (!bName && loan.memberId) bName = loan.memberId;
+    const displayBorrower = bName || "Borrower";
+
     document.getElementById("print-report-subtitle").textContent =
-      "Facility " + escapePrintHtml(loan.loanId || "—") + " • Borrower: " + escapePrintHtml(loan.borrower || "Borrower") + memberPart + " • Disbursed: " + escapePrintHtml(disbDate);
+      "Facility " + escapePrintHtml(loan.loanId || "—") + " • Borrower: " + escapePrintHtml(displayBorrower) + memberPart + " • Disbursed: " + escapePrintHtml(disbDate);
 
     const isSettled = statusLower === "settled" || statusLower === "cleared" || Number(loan.balance) <= 0;
     const balColor = isSettled ? "text-emerald-600" : "text-rose-600";
@@ -996,9 +1008,9 @@
     // 4-Up KPI Cards & Loan Terms & Parameters Matrix
     const kpiContainer = document.getElementById("print-kpi-row");
     if (kpiContainer) {
-      kpiContainer.className = "mb-6 blg-avoid-break";
+      kpiContainer.className = "block mb-6 blg-avoid-break";
       kpiContainer.innerHTML =
-        '<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">' +
+        '<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 w-full">' +
         '  <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Principal Facility</div>' +
         '    <div class="text-sm font-bold text-slate-900 font-mono tabular-nums mt-0.5">' + formatPrintStatementMoney_(loan.requested) + '</div>' +
@@ -1016,33 +1028,33 @@
         '    <div class="text-sm font-bold ' + balColor + ' font-mono tabular-nums mt-0.5">' + formatPrintStatementMoney_(loan.balance) + '</div>' +
         '  </div>' +
         '</div>' +
-        '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 p-3.5 bg-slate-50/80 rounded-xl border border-slate-200 text-xs">' +
-        '  <div>' +
+        '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 p-3.5 bg-slate-50/80 rounded-xl border border-slate-200 text-xs w-full overflow-hidden">' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Borrower &amp; Member ID</div>' +
-        '    <div class="font-semibold text-slate-900 truncate">' + escapePrintHtml(loan.borrower) + '</div>' +
+        '    <div class="font-semibold text-slate-900 truncate" title="' + escapePrintHtml(displayBorrower) + '">' + escapePrintHtml(displayBorrower) + '</div>' +
         '    <div class="text-[10px] text-slate-500 font-mono">' + escapePrintHtml(loan.memberId || "—") + '</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Disbursement Date</div>' +
         '    <div class="font-medium text-slate-800 font-mono">' + escapePrintHtml(disbDate) + '</div>' +
         '    <div class="text-[10px] text-slate-500 truncate">' + escapePrintHtml(loan.disbursementChannel || "Approved") + '</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Interest Rate</div>' +
         '    <div class="font-bold text-slate-900 font-mono">' + escapePrintHtml(loan.interestRate || "10.0% Flat") + '</div>' +
         '    <div class="text-[10px] text-slate-500">10% Flat Rate</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Total Interest Charge</div>' +
         '    <div class="font-mono font-semibold text-sky-800">' + formatPrintStatementMoney_(loan.interest) + '</div>' +
         '    <div class="text-[10px] text-slate-500">Amortized Interest</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Total Paid</div>' +
         '    <div class="font-mono font-semibold text-emerald-700">' + formatPrintStatementMoney_(loan.paid) + '</div>' +
         '    <div class="text-[10px] text-slate-500">Cumulative Repaid</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Remaining Balance</div>' +
         '    <div class="font-mono font-bold ' + balColor + '">' + formatPrintStatementMoney_(loan.balance) + '</div>' +
         '    <div class="text-[10px] text-slate-500">' + (isSettled ? "Settled Facility" : "Payoff Due") + '</div>' +
@@ -1245,7 +1257,8 @@
     showPrintModal_({
       refText: "Ref: " + verificationRef,
       showSignoff: false,
-      signoffType: "treasurer"
+      signoffType: "treasurer",
+      kpiGridClass: "block mb-6"
     });
   }
 

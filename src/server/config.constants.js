@@ -139,15 +139,12 @@ const DEPOSIT_CHANNELS = Object.freeze({
 const EQUITY_BANK_ACCOUNT_NUMBER = "0020164001424";
 
 /**
- * Normalizes deposit channels strictly to the 5 approved channels
+ * Normalizes deposit channels strictly to approved channels
  */
 function normalizeDepositChannel_(channel) {
   if (!channel) return DEPOSIT_CHANNELS.EQUITY_BANK;
   const c = String(channel).trim();
   const lower = c.toLowerCase();
-  if (lower === "m-pesa" || lower === "mpesa" || lower.indexOf("mpesa") !== -1 || lower.indexOf("paybill") !== -1) {
-    return DEPOSIT_CHANNELS.EQUITY_BANK;
-  }
   const VALID = [
     DEPOSIT_CHANNELS.CASH,
     DEPOSIT_CHANNELS.EQUITY_BANK,
@@ -159,6 +156,43 @@ function normalizeDepositChannel_(channel) {
     if (VALID[i].toLowerCase() === lower) return VALID[i];
   }
   return c;
+}
+
+/**
+ * Fetches the active registered payment channels from Accounts sheet,
+ * falling back to canonical DEPOSIT_CHANNELS.
+ */
+function getRegisteredPaymentChannels_(ss) {
+  var channels = [];
+  try {
+    var targetSs = ss || (typeof getSpreadsheet_ === "function" ? getSpreadsheet_() : null);
+    var sheet = targetSs ? targetSs.getSheetByName(SHEETS.ACCOUNTS) : null;
+    if (sheet && sheet.getLastRow() > 1) {
+      var rows = sheet.getDataRange().getValues();
+      var col = typeof getHeaderMap_ === "function" ? getHeaderMap_(rows[0]) : {};
+      if (col["Org. Name"] !== undefined) {
+        for (var i = 1; i < rows.length; i++) {
+          var org = String(rows[i][col["Org. Name"]] || "").trim();
+          if (org && channels.indexOf(org) === -1) {
+            channels.push(org);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("getRegisteredPaymentChannels_ error: " + e.message);
+  }
+
+  if (channels.length === 0) {
+    channels = [
+      DEPOSIT_CHANNELS.EQUITY_BANK,
+      DEPOSIT_CHANNELS.CASH,
+      DEPOSIT_CHANNELS.CIC_MMF,
+      DEPOSIT_CHANNELS.MANSA_X,
+      "M-Pesa"
+    ];
+  }
+  return channels;
 }
 
 const TRANSACTION_TYPES = Object.freeze({

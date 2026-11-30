@@ -695,16 +695,19 @@
       <div id="gov-auth-form-fields" class="hidden space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label for="gov-auth-channel" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Payment Channel <span class="text-rose-500">*</span>
             </label>
-            <select id="gov-auth-channel"
-              class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none cursor-pointer">
-              <option value="Equity Bank">Equity Bank</option>
-              <option value="M-Pesa">M-Pesa</option>
-              <option value="Co-op Bank">Co-op Bank</option>
-              <option value="Cash">Cash</option>
-            </select>
+            <div id="select-gov-auth-channel-wrapper" data-shadcn-select class="relative">
+              <input type="hidden" id="gov-auth-channel" value="Equity Bank" />
+              <button type="button" class="shadcn-select-trigger" aria-label="Select disbursement payment channel">
+                <span class="shadcn-select-label" id="gov-auth-channel-label">Equity Bank</span>
+                <i class="fas fa-chevron-down"></i>
+              </button>
+              <div class="shadcn-dropdown-menu hidden" id="gov-auth-channel-menu">
+                <!-- Injected dynamically via renderGovAuthChannels() -->
+              </div>
+            </div>
           </div>
           <div>
             <label for="gov-auth-reference" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

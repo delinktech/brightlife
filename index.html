@@ -8101,16 +8101,19 @@
       <div id="gov-auth-form-fields" class="hidden space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label for="gov-auth-channel" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Payment Channel <span class="text-rose-500">*</span>
             </label>
-            <select id="gov-auth-channel"
-              class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none cursor-pointer">
-              <option value="Equity Bank">Equity Bank</option>
-              <option value="M-Pesa">M-Pesa</option>
-              <option value="Co-op Bank">Co-op Bank</option>
-              <option value="Cash">Cash</option>
-            </select>
+            <div id="select-gov-auth-channel-wrapper" data-shadcn-select class="relative">
+              <input type="hidden" id="gov-auth-channel" value="Equity Bank" />
+              <button type="button" class="shadcn-select-trigger" aria-label="Select disbursement payment channel">
+                <span class="shadcn-select-label" id="gov-auth-channel-label">Equity Bank</span>
+                <i class="fas fa-chevron-down"></i>
+              </button>
+              <div class="shadcn-dropdown-menu hidden" id="gov-auth-channel-menu">
+                <!-- Injected dynamically via renderGovAuthChannels() -->
+              </div>
+            </div>
           </div>
           <div>
             <label for="gov-auth-reference" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -15162,6 +15165,7 @@
   let loanSortColumn = null;
   let loanSortDirection = null; // 'asc' | 'desc' | null
   let loanPreset = "all";
+  let loadedPaymentChannels = ["Equity Bank", "CIC MMF", "Cash", "Mansa X", "M-Pesa"];
 
   function renderRepaymentStatusBadge(status) {
     if (typeof renderStatusPill === "function") {
@@ -15933,6 +15937,9 @@
 
   function applyLoansData(res) {
     loadedLoans = res.loans || [];
+    if (res && Array.isArray(res.paymentChannels) && res.paymentChannels.length > 0) {
+      loadedPaymentChannels = res.paymentChannels;
+    }
     updateLoanPresetCounts();
     updateLoanSortHeaders();
     filterLoansTable(loanPage);
@@ -17051,6 +17058,115 @@
    * GOV-1: Multi-Signature Dual-Officer Loan Approval Workflow
    * ------------------------------------------------------------------ */
 
+  function resolveGovBorrowerName(loan) {
+    if (!loan) return "—";
+    const raw = String(loan.borrower || "").trim();
+    if (raw && raw !== "—" && raw.toLowerCase() !== "borrower") {
+      return raw;
+    }
+    const mid = String(loan.memberId || loan.borrowerId || "").trim().toLowerCase();
+    if (mid && typeof currentMembers !== "undefined" && Array.isArray(currentMembers)) {
+      const m = currentMembers.find(function (x) {
+        return String(x.id || x.memberId || "").trim().toLowerCase() === mid;
+      });
+      if (m && (m.name || m.fullName)) {
+        return String(m.name || m.fullName).trim();
+      }
+    }
+    return loan.memberId ? loan.memberId : "—";
+  }
+
+  function renderGovAuthChannels(selectedChannel) {
+    const menu = document.getElementById("gov-auth-channel-menu");
+    const hiddenInput = document.getElementById("gov-auth-channel");
+    const label = document.getElementById("gov-auth-channel-label");
+    const trigger = document.querySelector("#select-gov-auth-channel-wrapper .shadcn-select-trigger");
+    if (!menu) return;
+
+    const channels = (Array.isArray(loadedPaymentChannels) && loadedPaymentChannels.length > 0)
+      ? loadedPaymentChannels
+      : ["Equity Bank", "CIC MMF", "Cash", "Mansa X", "M-Pesa"];
+
+    const currentVal = selectedChannel || (hiddenInput ? hiddenInput.value : "") || channels[0] || "Equity Bank";
+    if (hiddenInput) hiddenInput.value = currentVal;
+    if (label) label.textContent = currentVal;
+
+    function getChannelIconAndTag(ch) {
+      const lower = String(ch || "").toLowerCase();
+      if (lower.indexOf("equity") !== -1 || lower.indexOf("bank") !== -1) {
+        return { icon: "fa-building-columns", tag: "Bank", color: "text-rose-600 dark:text-rose-400" };
+      }
+      if (lower.indexOf("cic") !== -1 || lower.indexOf("mmf") !== -1) {
+        return { icon: "fa-chart-pie", tag: "MMF", color: "text-emerald-600 dark:text-emerald-400" };
+      }
+      if (lower.indexOf("mansa") !== -1) {
+        return { icon: "fa-arrow-trend-up", tag: "Fund", color: "text-sky-600 dark:text-sky-400" };
+      }
+      if (lower.indexOf("cash") !== -1 || lower.indexOf("hand") !== -1) {
+        return { icon: "fa-money-bill-1-wave", tag: "Cash", color: "text-amber-600 dark:text-amber-400" };
+      }
+      if (lower.indexOf("mpesa") !== -1 || lower.indexOf("m-pesa") !== -1) {
+        return { icon: "fa-mobile-screen-button", tag: "Mobile", color: "text-emerald-500" };
+      }
+      return { icon: "fa-wallet", tag: "Channel", color: "text-indigo-500" };
+    }
+
+    let itemsHtml = "";
+    channels.forEach(function (ch) {
+      const isSel = ch === currentVal;
+      const meta = getChannelIconAndTag(ch);
+      itemsHtml +=
+        '<div class="shadcn-dropdown-item ' + (isSel ? "selected" : "") + '" data-value="' + escapeHtmlAttr(ch) + '">' +
+        '  <div class="flex items-center gap-2">' +
+        '    <i class="fas ' + meta.icon + ' text-xs ' + meta.color + '"></i>' +
+        '    <span class="item-text font-medium text-slate-800 dark:text-slate-100">' + escapeHtmlAttr(ch) + '</span>' +
+        '  </div>' +
+        '  <span class="item-id">' + meta.tag + '</span>' +
+        '</div>';
+    });
+
+    menu.innerHTML = itemsHtml;
+
+    // Attach click events to the items
+    menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (item) {
+      item.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const val = item.getAttribute("data-value");
+        if (hiddenInput) hiddenInput.value = val;
+        if (label) label.textContent = val;
+
+        menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (it) {
+          it.classList.remove("selected");
+        });
+        item.classList.add("selected");
+        menu.classList.add("hidden");
+        if (trigger) trigger.classList.remove("active");
+
+        const evt = new Event("change", { bubbles: true });
+        if (hiddenInput) hiddenInput.dispatchEvent(evt);
+      });
+    });
+
+    // Wire up trigger toggle
+    if (trigger && !trigger.dataset.wired) {
+      trigger.dataset.wired = "true";
+      trigger.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const isHidden = menu.classList.contains("hidden");
+        document.querySelectorAll(".shadcn-dropdown-menu").forEach(function (m) {
+          if (m !== menu) m.classList.add("hidden");
+        });
+        document.querySelectorAll(".shadcn-select-trigger").forEach(function (t) {
+          if (t !== trigger) t.classList.remove("active");
+        });
+        menu.classList.toggle("hidden", !isHidden);
+        trigger.classList.toggle("active", isHidden);
+      });
+    }
+  }
+
   function openGovReviewModal(loanId, mode) {
     const loan = (loadedLoans || []).find(function (l) {
       return String(l.id || "").toLowerCase() === String(loanId || "").toLowerCase();
@@ -17069,9 +17185,10 @@
     const idEl = document.getElementById("gov-loan-id");
     if (idEl) idEl.value = loan.id;
 
-    // Populate loan summary fields
+    // Populate loan summary fields with resolved borrower name
+    const borrowerName = resolveGovBorrowerName(loan);
     const borrowerEl = document.getElementById("gov-loan-borrower");
-    if (borrowerEl) borrowerEl.textContent = loan.borrower || "—";
+    if (borrowerEl) borrowerEl.textContent = borrowerName;
 
     const midEl = document.getElementById("gov-loan-mid");
     if (midEl) midEl.textContent = loan.memberId ? "ID: " + loan.memberId : "—";
@@ -17126,10 +17243,11 @@
     if (authRef) authRef.value = "";
     const authNotes = document.getElementById("gov-auth-notes");
     if (authNotes) authNotes.value = "";
-    const authChannel = document.getElementById("gov-auth-channel");
-    if (authChannel) authChannel.value = "Equity Bank";
     const rejReason = document.getElementById("gov-reject-reason");
     if (rejReason) rejReason.value = "";
+
+    // Render modern payment channels dropdown
+    renderGovAuthChannels(loan.disbursementChannel || "Equity Bank");
 
     // Set initial mode
     let targetMode = mode;
@@ -17234,6 +17352,7 @@
 
       if (reviewFields) reviewFields.classList.add("hidden");
       if (authFields) authFields.classList.remove("hidden");
+      renderGovAuthChannels(window._activeGovLoan ? (window._activeGovLoan.disbursementChannel || "Equity Bank") : "Equity Bank");
       if (rejectFields) rejectFields.classList.add("hidden");
 
       if (switchRejectBtn) switchRejectBtn.classList.remove("hidden");
@@ -17275,6 +17394,7 @@
 
     const bSavings = Number(loan.savings) || 0;
     const gTotal = Number(loan.guaranteed) || 0;
+    const bName = resolveGovBorrowerName(loan);
 
     if (badge) {
       badge.textContent = "Savings: " + formatMoney(bSavings) + " | Pledged: " + formatMoney(gTotal);
@@ -17290,7 +17410,7 @@
         let rowsHtml =
           '<tr class="bg-slate-50/40 dark:bg-slate-900/40">' +
           '<td class="px-3 py-2 font-medium text-slate-900 dark:text-white">' +
-          '<div class="flex items-center gap-1.5"><i class="fas fa-user text-[10px] text-slate-400"></i> ' + escapeHtmlAttr(loan.borrower || "Borrower") + ' <span class="text-[10px] text-slate-400 font-mono">(Self)</span></div>' +
+          '<div class="flex items-center gap-1.5"><i class="fas fa-user text-[10px] text-slate-400"></i> ' + escapeHtmlAttr(bName) + ' <span class="text-[10px] text-slate-400 font-mono">(Self)</span></div>' +
           '</td>' +
           '<td class="px-3 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">' + formatMoney(bSavings) + '</td>' +
           '<td class="px-3 py-2 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-medium">' + formatMoney(bSavings) + '</td>' +
@@ -17334,7 +17454,7 @@
         if (!body) return;
         body.innerHTML =
           '<tr>' +
-          '<td class="px-3 py-2 font-medium text-slate-900 dark:text-white">' + escapeHtmlAttr(loan.borrower || "Borrower") + ' (Self)</td>' +
+          '<td class="px-3 py-2 font-medium text-slate-900 dark:text-white">' + escapeHtmlAttr(bName) + ' (Self)</td>' +
           '<td class="px-3 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">' + formatMoney(bSavings) + '</td>' +
           '<td class="px-3 py-2 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">' + formatMoney(bSavings) + '</td>' +
           '<td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700">Self-Backed</span></td>' +
@@ -21458,8 +21578,20 @@ function buildClientSideStatementHtml_(stmt) {
 
     const disbDate = loan.disbursedDate || loan.approvedDate || "—";
     const memberPart = loan.memberId ? " (" + escapePrintHtml(loan.memberId) + ")" : "";
+    let bName = (loan.borrower && loan.borrower !== "Borrower" && loan.borrower !== "—") ? String(loan.borrower).trim() : "";
+    if (!bName && loan.memberId && typeof currentMembers !== "undefined" && Array.isArray(currentMembers)) {
+      const m = currentMembers.find(function (x) {
+        return String(x.id || x.memberId || "").toLowerCase() === String(loan.memberId).toLowerCase();
+      });
+      if (m && (m.name || m.fullName)) {
+        bName = String(m.name || m.fullName).trim();
+      }
+    }
+    if (!bName && loan.memberId) bName = loan.memberId;
+    const displayBorrower = bName || "Borrower";
+
     document.getElementById("print-report-subtitle").textContent =
-      "Facility " + escapePrintHtml(loan.loanId || "—") + " • Borrower: " + escapePrintHtml(loan.borrower || "Borrower") + memberPart + " • Disbursed: " + escapePrintHtml(disbDate);
+      "Facility " + escapePrintHtml(loan.loanId || "—") + " • Borrower: " + escapePrintHtml(displayBorrower) + memberPart + " • Disbursed: " + escapePrintHtml(disbDate);
 
     const isSettled = statusLower === "settled" || statusLower === "cleared" || Number(loan.balance) <= 0;
     const balColor = isSettled ? "text-emerald-600" : "text-rose-600";
@@ -21467,9 +21599,9 @@ function buildClientSideStatementHtml_(stmt) {
     // 4-Up KPI Cards & Loan Terms & Parameters Matrix
     const kpiContainer = document.getElementById("print-kpi-row");
     if (kpiContainer) {
-      kpiContainer.className = "mb-6 blg-avoid-break";
+      kpiContainer.className = "block mb-6 blg-avoid-break";
       kpiContainer.innerHTML =
-        '<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">' +
+        '<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 w-full">' +
         '  <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Principal Facility</div>' +
         '    <div class="text-sm font-bold text-slate-900 font-mono tabular-nums mt-0.5">' + formatPrintStatementMoney_(loan.requested) + '</div>' +
@@ -21487,33 +21619,33 @@ function buildClientSideStatementHtml_(stmt) {
         '    <div class="text-sm font-bold ' + balColor + ' font-mono tabular-nums mt-0.5">' + formatPrintStatementMoney_(loan.balance) + '</div>' +
         '  </div>' +
         '</div>' +
-        '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 p-3.5 bg-slate-50/80 rounded-xl border border-slate-200 text-xs">' +
-        '  <div>' +
+        '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 p-3.5 bg-slate-50/80 rounded-xl border border-slate-200 text-xs w-full overflow-hidden">' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Borrower &amp; Member ID</div>' +
-        '    <div class="font-semibold text-slate-900 truncate">' + escapePrintHtml(loan.borrower) + '</div>' +
+        '    <div class="font-semibold text-slate-900 truncate" title="' + escapePrintHtml(displayBorrower) + '">' + escapePrintHtml(displayBorrower) + '</div>' +
         '    <div class="text-[10px] text-slate-500 font-mono">' + escapePrintHtml(loan.memberId || "—") + '</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Disbursement Date</div>' +
         '    <div class="font-medium text-slate-800 font-mono">' + escapePrintHtml(disbDate) + '</div>' +
         '    <div class="text-[10px] text-slate-500 truncate">' + escapePrintHtml(loan.disbursementChannel || "Approved") + '</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Interest Rate</div>' +
         '    <div class="font-bold text-slate-900 font-mono">' + escapePrintHtml(loan.interestRate || "10.0% Flat") + '</div>' +
         '    <div class="text-[10px] text-slate-500">10% Flat Rate</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Total Interest Charge</div>' +
         '    <div class="font-mono font-semibold text-sky-800">' + formatPrintStatementMoney_(loan.interest) + '</div>' +
         '    <div class="text-[10px] text-slate-500">Amortized Interest</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Total Paid</div>' +
         '    <div class="font-mono font-semibold text-emerald-700">' + formatPrintStatementMoney_(loan.paid) + '</div>' +
         '    <div class="text-[10px] text-slate-500">Cumulative Repaid</div>' +
         '  </div>' +
-        '  <div>' +
+        '  <div class="min-w-0">' +
         '    <div class="text-[10px] uppercase font-bold text-slate-400">Remaining Balance</div>' +
         '    <div class="font-mono font-bold ' + balColor + '">' + formatPrintStatementMoney_(loan.balance) + '</div>' +
         '    <div class="text-[10px] text-slate-500">' + (isSettled ? "Settled Facility" : "Payoff Due") + '</div>' +
@@ -21716,7 +21848,8 @@ function buildClientSideStatementHtml_(stmt) {
     showPrintModal_({
       refText: "Ref: " + verificationRef,
       showSignoff: false,
-      signoffType: "treasurer"
+      signoffType: "treasurer",
+      kpiGridClass: "block mb-6"
     });
   }
 

@@ -326,6 +326,8 @@ function dispatchHeadlessAction_(action, payload) {
     // Accounts & Statements
     case "getAccountsData":
       return typeof getAccountsData === "function" ? getAccountsData() : { success: false, error: "getAccountsData unavailable" };
+    case "getPaymentChannels":
+      return { success: true, paymentChannels: typeof getRegisteredPaymentChannels_ === "function" ? getRegisteredPaymentChannels_() : ["Equity Bank", "CIC MMF", "Cash", "Mansa X", "M-Pesa"] };
     case "getAccountsReconciliationData":
       return typeof getAccountsReconciliationData === "function" ? getAccountsReconciliationData() : { success: false, error: "getAccountsReconciliationData unavailable" };
     case "getDividendOverviewData":
