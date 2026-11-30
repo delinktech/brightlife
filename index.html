@@ -6600,6 +6600,42 @@
 
   </div>
 
+  <!-- My Loan Repayments Table Card (Shown when member has loans or loan repayments) -->
+  <div id="pf-loan-repayments-card" class="hidden bg-white dark:bg-[#0b1320] p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700/80 flex flex-col">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h3 class="text-base font-bold text-slate-900 dark:text-white">My Loan Repayment History</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Your recorded loan repayments and debt service history</p>
+      </div>
+      <span id="pf-loan-repayment-count" class="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs font-bold rounded-lg font-mono tabular-nums">
+        0 payments
+      </span>
+    </div>
+
+    <div class="flex-1 overflow-x-auto min-h-[180px]">
+      <table class="w-full text-left text-xs">
+        <thead>
+          <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase font-semibold">
+            <th class="pb-2">Payment Date</th>
+            <th class="pb-2">Facility / Loan ID</th>
+            <th class="pb-2">Ref / TID</th>
+            <th class="pb-2">Mode / Channel</th>
+            <th class="pb-2 text-right">Principal</th>
+            <th class="pb-2 text-right">Interest</th>
+            <th class="pb-2 text-right">Total Paid</th>
+            <th class="pb-2 text-right">Remaining Balance</th>
+            <th class="pb-2 text-center">Status</th>
+          </tr>
+        </thead>
+        <tbody id="pf-loan-repayments-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-slate-700 dark:text-slate-300">
+          <tr>
+            <td colspan="9" class="py-6 text-center text-slate-400 dark:text-slate-500">Loading repayment history…</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
 </section>
 
       </div>
@@ -7911,6 +7947,9 @@
             <i class="fas fa-plus text-[10px]"></i> <span>Add Guarantor</span>
           </button>
         </div>
+
+        <!-- Dynamic Self-Secured / Deficit Callout Banner -->
+        <div id="al-security-status-banner" class="hidden"></div>
 
         <div id="al-guarantors-list" class="space-y-2">
           <!-- Dynamic guarantor rows (up to 3) -->
@@ -12963,6 +13002,10 @@
             if (cTbody) {
               cTbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-rose-700 dark:text-rose-400">Unable to load personal records. <button type="button" onclick="loadPersonalFinancials(true)" class="underline font-semibold ml-1">Retry</button></td></tr>';
             }
+            const rTbody = document.getElementById("pf-loan-repayments-tbody");
+            if (rTbody) {
+              rTbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-rose-700 dark:text-rose-400">Unable to load loan repayments.</td></tr>';
+            }
           }
           return;
         }
@@ -12990,6 +13033,10 @@
           const cTbody = document.getElementById("pf-contrib-tbody");
           if (cTbody) {
             cTbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-rose-700 dark:text-rose-400">Failed to fetch personal financials. <button type="button" onclick="loadPersonalFinancials(true)" class="underline font-semibold ml-1">Retry</button></td></tr>';
+          }
+          const rTbody = document.getElementById("pf-loan-repayments-tbody");
+          if (rTbody) {
+            rTbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-rose-700 dark:text-rose-400">Failed to load loan repayments.</td></tr>';
           }
         }
       })
@@ -13354,6 +13401,58 @@
           );
         })
         .join("");
+    }
+
+    // Loan Repayments List
+    const repCard = document.getElementById("pf-loan-repayments-card");
+    const repTbody = document.getElementById("pf-loan-repayments-tbody");
+    const repCountEl = document.getElementById("pf-loan-repayment-count");
+    const repayments = data.loanRepayments || [];
+    const hasLoans = Boolean(data.hasLoans || (loans && loans.length > 0));
+    const hasRepayments = repayments.length > 0;
+    const showRepaymentsSection = hasLoans || hasRepayments;
+
+    if (repCard) {
+      if (showRepaymentsSection) {
+        repCard.classList.remove("hidden");
+      } else {
+        repCard.classList.add("hidden");
+      }
+    }
+
+    if (repCountEl) {
+      repCountEl.textContent = repayments.length + (repayments.length === 1 ? " payment" : " payments");
+    }
+
+    if (repTbody) {
+      if (repayments.length === 0) {
+        repTbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500 dark:text-slate-400">No loan repayments recorded yet.</td></tr>';
+      } else {
+        repTbody.innerHTML = repayments
+          .map(function (r) {
+            const statusPill = typeof renderStatusPill === "function"
+              ? renderStatusPill(r.status || "Approved")
+              : '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">' + escapePfHtml(r.status || "Approved") + '</span>';
+
+            const balNum = Number(r.balanceRemaining) || 0;
+            const balCls = balNum > 0 ? "text-amber-700 dark:text-amber-400 font-bold" : "text-slate-500 dark:text-slate-400 font-medium";
+
+            return (
+              '<tr class="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">' +
+              '<td class="py-2.5 font-mono tabular-nums font-medium text-slate-600 dark:text-slate-400">' + escapePfHtml(r.date || "—") + '</td>' +
+              '<td class="py-2.5 font-mono tabular-nums font-bold text-slate-800 dark:text-slate-200">' + escapePfHtml(r.loanId || "—") + '</td>' +
+              '<td class="py-2.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">' + escapePfHtml(r.tid || r.reference || "—") + '</td>' +
+              '<td class="py-2.5"><span class="px-2 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + escapePfHtml(r.mode || r.channel || "Equity Bank") + '</span></td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300">' + (r.principalPaidFormatted || (typeof formatMoney === "function" ? formatMoney(r.principalPaid || 0) : "KES 0")) + '</td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300">' + (r.interestPaidFormatted || (typeof formatMoney === "function" ? formatMoney(r.interestPaid || 0) : "KES 0")) + '</td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">' + (r.totalPaidFormatted || (typeof formatMoney === "function" ? formatMoney(r.totalPaid || 0) : "KES 0")) + '</td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums ' + balCls + '">' + (r.balanceRemainingFormatted || (typeof formatMoney === "function" ? formatMoney(r.balanceRemaining || 0) : "KES 0")) + '</td>' +
+              '<td class="py-2.5 text-center">' + statusPill + '</td>' +
+              '</tr>'
+            );
+          })
+          .join("");
+      }
     }
   }
 </script>
@@ -16426,7 +16525,15 @@
     }
 
     if (applyLoanState.guarantors.length === 0) {
-      container.innerHTML = '<div class="p-3 text-center text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50 rounded-xl border border-slate-200/80 dark:border-slate-800 text-[11px]">No guarantors added yet. Click "Add Guarantor" above.</div>';
+      const amount = Number(document.getElementById("al-amount")?.value) || 0;
+      const borrower = list.find(function (item) { return String(item.id) === String(applyLoanState.borrowerId); });
+      const borrowerSavings = borrower ? (Number(borrower.savings) || 0) : 0;
+      const isSelfCovered = borrowerSavings >= amount && amount > 0;
+      if (isSelfCovered) {
+        container.innerHTML = '<div class="p-3 text-center text-emerald-700 dark:text-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl border border-emerald-200/60 dark:border-emerald-900/40 text-[11px] font-medium"><i class="fas fa-shield-check mr-1.5 text-emerald-600 dark:text-emerald-400"></i>100% Self-Secured facility. No external guarantors required.</div>';
+      } else {
+        container.innerHTML = '<div class="p-3 text-center text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50 rounded-xl border border-slate-200/80 dark:border-slate-800 text-[11px]">No guarantors added yet. Click "Add Guarantor" above.</div>';
+      }
       return;
     }
 
@@ -16591,6 +16698,54 @@
     const totalCoverage = borrowerSavings + totalGuaranteed;
     const shortfall = Math.max(0, totalRepayment - totalCoverage);
     const pct = totalRepayment > 0 ? Math.min(100, Math.round((totalCoverage / totalRepayment) * 100)) : 0;
+    const isSelfCovered = borrowerSavings >= principal && principal > 0;
+    const minGuar = Number(applyLoanState.policy.minGuarantors) || 1;
+
+    // Self-Secured callout banner and badge updates
+    const bannerEl = document.getElementById("al-security-status-banner");
+    const minGuarBadge = document.getElementById("al-min-guarantors-badge");
+
+    if (bannerEl) {
+      if (borrower && principal > 0) {
+        if (isSelfCovered) {
+          bannerEl.innerHTML =
+            '<div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 flex items-start gap-2.5">' +
+              '<i class="fas fa-shield-check text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0 text-sm"></i>' +
+              '<div class="text-[11px] leading-relaxed">' +
+                '<span class="font-bold">100% Self-Secured:</span> Your unencumbered savings (KES ' + formatMoney(borrowerSavings) + ') fully cover this loan. External guarantors are optional.' +
+              '</div>' +
+            '</div>';
+          bannerEl.classList.remove("hidden");
+        } else {
+          const deficit = principal - borrowerSavings;
+          bannerEl.innerHTML =
+            '<div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 flex items-start gap-2.5">' +
+              '<i class="fas fa-user-shield text-amber-600 dark:text-amber-400 mt-0.5 shrink-0 text-sm"></i>' +
+              '<div class="text-[11px] leading-relaxed">' +
+                '<span class="font-bold">Guarantors Required:</span> Loan exceeds your savings by KES ' + formatMoney(deficit) + '. At least ' + minGuar + ' guarantor(s) required to guarantee the deficit.' +
+              '</div>' +
+            '</div>';
+          bannerEl.classList.remove("hidden");
+        }
+      } else {
+        bannerEl.classList.add("hidden");
+        bannerEl.innerHTML = "";
+      }
+    }
+
+    if (minGuarBadge) {
+      if (isSelfCovered) {
+        minGuarBadge.textContent = "Optional (0 required)";
+        minGuarBadge.className = "text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60";
+      } else {
+        minGuarBadge.textContent = "Min: " + minGuar;
+        minGuarBadge.className = "text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700";
+      }
+    }
+
+    if (applyLoanState.guarantors.length === 0) {
+      renderApplyLoanGuarantors_();
+    }
 
     setTxt("al-coverage-amount", formatMoney(totalCoverage));
     setTxt("al-coverage-target", formatMoney(totalRepayment));
@@ -16602,7 +16757,7 @@
       barEl.className = "h-2 rounded-full transition-all duration-200 " + (
         totalRepayment <= 0
           ? "bg-slate-400"
-          : shortfall <= 0
+          : isSelfCovered || shortfall <= 0
           ? "bg-emerald-600 dark:bg-emerald-500"
           : "bg-amber-500 dark:bg-amber-400"
       );
@@ -16611,6 +16766,9 @@
       if (totalRepayment <= 0) {
         statusEl.textContent = "Enter amount";
         statusEl.className = "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300";
+      } else if (isSelfCovered) {
+        statusEl.textContent = "100% Self-Secured";
+        statusEl.className = "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60";
       } else if (shortfall <= 0) {
         statusEl.textContent = "Fully Covered";
         statusEl.className = "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60";
@@ -16738,12 +16896,16 @@
       return;
     }
 
+    const borrowerSavings = borrower ? (Number(borrower.savings) || 0) : 0;
+    const isSelfCovered = borrowerSavings >= amount && amount > 0;
+    const requiredGuarantors = isSelfCovered ? 0 : (Number(applyLoanState.policy.minGuarantors) || 1);
+
     const validGuarantors = applyLoanState.guarantors.filter(function (g) {
       return g.memberId && Number(g.amount) > 0;
     });
-    const minReq = Number(applyLoanState.policy.minGuarantors) || 0;
-    if (validGuarantors.length < minReq) {
-      showNotification("At least " + minReq + " guarantor(s) with valid pledged amounts are required.", "warning");
+
+    if (validGuarantors.length < requiredGuarantors) {
+      showNotification("At least " + requiredGuarantors + " guarantor(s) with valid pledged amounts are required.", "warning");
       return;
     }
 
@@ -16755,6 +16917,13 @@
         showNotification("Guarantor " + ((gm && gm.name) || g.memberId) + ": " + st.text, "warning");
         return;
       }
+    }
+
+    const totalGuaranteed = validGuarantors.reduce(function (sum, g) { return sum + Number(g.amount || 0); }, 0);
+    const totalCoverage = borrowerSavings + totalGuaranteed;
+    if (totalCoverage < amount) {
+      showNotification("Total loan coverage (Borrower Savings + Guarantor Pledges = KES " + formatMoney(totalCoverage) + ") must be at least the requested loan amount (KES " + formatMoney(amount) + ").", "warning");
+      return;
     }
 
     const btn = document.getElementById("al-submit-btn");
@@ -17419,6 +17588,9 @@
 
         if (guarantors.length > 0) {
           guarantors.forEach(function (g) {
+            if (loan.memberId && g.memberId && String(g.memberId).toLowerCase() === String(loan.memberId).toLowerCase()) {
+              return; // Self-guarantee already rendered above in primary row
+            }
             const amt = Number(g.amount) || 0;
             const unenc = Number(g.unencumbered) || 0;
             const isCovered = unenc >= amt;
@@ -17765,6 +17937,10 @@
 
   window.openFormLoansMigrationModal = openFormLoansMigrationModal;
   window.executeFormLoansMigration = executeFormLoansMigration;
+  window.updateLoanApplicationCalculator = updateLoanApplicationCalculator;
+  window.updateLoanApplicationCalculations = updateLoanApplicationCalculator;
+  window.submitLoanApplicationForm = submitLoanApplicationForm;
+  window.submitLoanApplication_ = submitLoanApplicationForm;
 </script>
 
   <script>
