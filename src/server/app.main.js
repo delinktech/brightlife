@@ -298,6 +298,8 @@ function dispatchHeadlessAction_(action, payload) {
       return typeof getContributionsData === "function" ? getContributionsData(p.page, p.limit) : { success: false, error: "getContributionsData unavailable" };
     case "addContribution":
       return typeof addContribution === "function" ? addContribution(p) : { success: false, error: "addContribution unavailable" };
+    case "saveSplitTransaction":
+      return typeof saveSplitTransaction === "function" ? saveSplitTransaction(p) : { success: false, error: "saveSplitTransaction unavailable" };
     case "updateContributionStatus":
       return typeof updateContributionStatus === "function" ? updateContributionStatus(p.id, p.status) : { success: false, error: "updateContributionStatus unavailable" };
 
@@ -310,12 +312,16 @@ function dispatchHeadlessAction_(action, payload) {
       return typeof addLoan === "function" ? addLoan(p) : { success: false, error: "addLoan unavailable" };
     case "addLoanRepayment":
       return typeof addLoanRepayment === "function" ? addLoanRepayment(p) : { success: false, error: "addLoanRepayment unavailable" };
+    case "markInvestmentCashflowPaid":
+      return typeof markInvestmentCashflowPaid === "function" ? markInvestmentCashflowPaid(p) : { success: false, error: "markInvestmentCashflowPaid unavailable" };
     case "getLoanStatementData":
       return typeof getLoanStatementData === "function" ? getLoanStatementData(p.loanId || p.id) : { success: false, error: "getLoanStatementData unavailable" };
     case "getBorrowerLoanEligibility":
       return typeof getBorrowerLoanEligibility === "function" ? getBorrowerLoanEligibility(p.borrowerId || p.memberId) : { success: false, error: "getBorrowerLoanEligibility unavailable" };
     case "getEligibleGuarantors":
       return typeof getEligibleGuarantors === "function" ? getEligibleGuarantors(p.borrowerId || p.memberId) : { success: false, error: "getEligibleGuarantors unavailable" };
+    case "getMemberActiveLoans":
+      return typeof getMemberActiveLoans === "function" ? getMemberActiveLoans(p.memberId || (p.args && p.args[0]) || "", p.memberName || (p.args && p.args[1]) || "") : { success: false, error: "getMemberActiveLoans unavailable" };
     case "endorseLoan":
       return typeof endorseLoan === "function" ? endorseLoan(p.loanId, p.remarks) : { success: false, error: "endorseLoan unavailable" };
     case "authorizeLoan":

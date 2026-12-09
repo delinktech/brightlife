@@ -69,8 +69,12 @@ function getLoansData(page, limit) {
         if (isMemberOnly) {
           var borrower = String(row[col["Borrower Name"]] || "").trim().toLowerCase();
           var rowMid = memberIdCol !== undefined ? String(row[memberIdCol] || "").trim().toLowerCase() : "";
-          var matchBorrower = (callerMemberId && rowMid === callerMemberId) ||
-                              (callerMemberName && (borrower === callerMemberName || callerMemberName.indexOf(borrower) !== -1 || borrower.indexOf(callerMemberName) !== -1));
+          var matchBorrower = false;
+          if (callerMemberId && rowMid) {
+            matchBorrower = (rowMid === callerMemberId);
+          } else if (callerMemberName && borrower) {
+            matchBorrower = (borrower === callerMemberName || callerMemberName.indexOf(borrower) !== -1 || borrower.indexOf(callerMemberName) !== -1);
+          }
           var matchGuarantor = Boolean(guaranteedLoanIds[loanId]);
           return matchBorrower || matchGuarantor;
         }
@@ -193,13 +197,29 @@ function getMemberActiveLoans(memberId, memberName) {
       const paid = Number(row[col["Total Paid"]]) || 0;
 
       const statusLower = status.toLowerCase();
-      if (!loanId || statusLower === "settled" || statusLower === "rejected") continue;
+      const isRepayableStatus =
+        statusLower === "active" ||
+        statusLower === "approved" ||
+        statusLower === "disbursed" ||
+        statusLower.indexOf("arrear") !== -1 ||
+        statusLower.indexOf("overdue") !== -1 ||
+        statusLower.indexOf("default") !== -1;
+      if (!loanId || !isRepayableStatus) continue;
 
       const effectiveBalance = balance > 0 ? balance : Math.max(0, repayment - paid);
+      if (effectiveBalance <= 0) continue;
 
       const borrowerLower = borrower.toLowerCase();
-      const match = (targetMid && rowMid === targetMid) ||
-                    (targetName && (borrowerLower === targetName || borrowerLower.indexOf(targetName) !== -1 || targetName.indexOf(borrowerLower) !== -1));
+      let match = false;
+      if (targetMid) {
+        match = (rowMid === targetMid);
+      } else if (targetName && borrowerLower) {
+        match = (
+          borrowerLower === targetName ||
+          borrowerLower.indexOf(targetName) !== -1 ||
+          targetName.indexOf(borrowerLower) !== -1
+        );
+      }
 
       if (match) {
         activeLoans.push({
@@ -354,7 +374,7 @@ function processLoanPayment(data) {
         "Principal Paid",
         "Interest Paid",
         "Fee Paid",
-        "Payment Mode",
+        "Deposit Channel",
         "Transaction ID",
         "Balance Remaining",
         "Status",
@@ -530,7 +550,7 @@ function getLoanRepaymentsData(loanId, page, limit) {
         principalPaid: Number(row[col["Principal Paid"]]) || 0,
         interestPaid: Number(row[col["Interest Paid"]]) || 0,
         feePaid: Number(row[col["Fee Paid"]]) || 0,
-        mode: row[col["Payment Mode"]] || "",
+        mode: row[col["Deposit Channel"] !== undefined ? col["Deposit Channel"] : col["Payment Mode"]] || "",
         tid: row[col["Transaction ID"]] || "",
         balanceRemaining: Number(row[col["Balance Remaining"]]) || 0,
         status: col["Status"] !== undefined ? (String(row[col["Status"]] || "Approved").trim()) : "Approved",
@@ -652,12 +672,25 @@ function updateLoanRepaymentStatus(params) {
     }
   }
 
-  // Update Status and Verified By in LoanRepayments sheet
+  // Update Status, Verified By, and Balance Remaining in LoanRepayments sheet
   if (repCol["Status"] !== undefined) {
     repSheet.getRange(repRow, repCol["Status"] + 1).setValue(newStatus);
   }
   if (repCol["Verified By"] !== undefined) {
     repSheet.getRange(repRow, repCol["Verified By"] + 1).setValue(session.email || "Treasurer");
+  }
+  if (
+    computedLoanBalance !== null &&
+    repCol["Balance Remaining"] !== undefined &&
+    !(typeof hasHeaderSpillFormula_ === "function" && hasHeaderSpillFormula_(repSheet, repCol["Balance Remaining"]))
+  ) {
+    const balCell = repSheet.getRange(repRow, repCol["Balance Remaining"] + 1);
+    if (!(balCell && typeof balCell.getFormula === "function" && balCell.getFormula())) {
+      balCell.setValue(computedLoanBalance);
+    }
+  }
+  if (typeof SpreadsheetApp !== "undefined" && typeof SpreadsheetApp.flush === "function") {
+    SpreadsheetApp.flush();
   }
 
   // Also update corresponding row in Contributions if found
@@ -3013,7 +3046,7 @@ function getLoanStatementData(loanId) {
       const intCol = repCol["Interest Paid"];
       const feeCol = repCol["Fee Paid"];
       const totCol = repCol["Total Paid"];
-      const modeCol = repCol["Payment Mode"];
+      const modeCol = repCol["Deposit Channel"] !== undefined ? repCol["Deposit Channel"] : repCol["Payment Mode"];
       const balRemCol = repCol["Balance Remaining"];
       const repStatusCol = repCol["Status"];
 

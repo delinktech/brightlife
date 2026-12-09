@@ -34,11 +34,9 @@ function getInvestmentsData(page, limit) {
     const dataRows = values.slice(1).filter(function (row) {
       return row[col["Investment ID"]] !== "";
     });
-    const totalPages = Math.ceil(dataRows.length / pageLimit) || 1;
-    const start = (currentPage - 1) * pageLimit;
     const tz = ss.getSpreadsheetTimeZone();
 
-    const investments = dataRows.slice(start, start + pageLimit).map(function (row) {
+    const allInvestments = dataRows.map(function (row) {
       const roiPct = row[col["ROI %"]];
       return {
         id: row[col["Investment ID"]],
@@ -51,6 +49,43 @@ function getInvestmentsData(page, limit) {
         status: String(row[col["Status"]] || "").trim() || "Active",
       };
     });
+
+    // Tier 2: Also include Investment Projects (e.g., PRJ-001 Bee Keeping)
+    const prjSheet = getSheetByNameInsensitive_(ss, SHEETS.INVESTMENT_PROJECTS);
+    if (prjSheet && prjSheet.getLastRow() > 1) {
+      const pValues = prjSheet.getDataRange().getValues();
+      const pCol = getHeaderMap_(pValues[0]);
+      if (pCol["Project ID"] !== undefined) {
+        const pNameCol = pCol["Project Name"] !== undefined ? pCol["Project Name"] : pCol["Name"];
+        const pCapCol = pCol["Capital Deployed"];
+        const pRevCol = pCol["Cumulative Revenue"];
+        const pStartCol = pCol["Start Date"];
+        const pStatCol = pCol["Status"];
+        for (let i = 1; i < pValues.length; i++) {
+          const pRow = pValues[i];
+          const pid = pRow[pCol["Project ID"]];
+          if (pid === "" || pid === null || pid === undefined) continue;
+          const invested = pCapCol !== undefined ? (Number(pRow[pCapCol]) || 0) : 0;
+          const rev = pRevCol !== undefined ? (Number(pRow[pRevCol]) || 0) : 0;
+          const roiAmt = rev - invested;
+          const roiPct = invested > 0 ? Math.round(((roiAmt / invested) * 100) * 100) / 100 : 0;
+          allInvestments.push({
+            id: pid,
+            name: pNameCol !== undefined ? (pRow[pNameCol] || "") : "",
+            startDate: pStartCol !== undefined ? formatDateValue_(pRow[pStartCol], tz) : "",
+            moneyInvested: invested,
+            revenue: rev,
+            roiAmount: roiAmt,
+            roiPercent: roiPct,
+            status: pStatCol !== undefined ? (String(pRow[pStatCol] || "").trim() || "Active") : "Active",
+          });
+        }
+      }
+    }
+
+    const totalPages = Math.ceil(allInvestments.length / pageLimit) || 1;
+    const start = (currentPage - 1) * pageLimit;
+    const investments = allInvestments.slice(start, start + pageLimit);
 
     return {
       success: true,
@@ -94,6 +129,69 @@ function getInvestmentLedger(investmentId) {
     const rows = values.slice(1).filter(function (row) {
       return String(row[col["Investment ID"]] || "").trim() === String(investmentId).trim();
     });
+
+    // Fallback to CIC Statement for MMF/CIC instruments (e.g., BLINV-2021-01) when no ledger/cashflow rows exist
+    const invIdNorm = String(investmentId).trim().toUpperCase();
+    if (rows.length === 0 && (invIdNorm === "BLINV-2021-01" || /MMF|CIC/.test(invIdNorm))) {
+      const cicSheet = getSheetByNameInsensitive_(ss, SHEETS.CIC_STATEMENT);
+      if (cicSheet && cicSheet.getLastRow() > 1) {
+        const cv = cicSheet.getDataRange().getValues();
+        const cc = getHeaderMap_(cv[0]);
+        const cDateCol = cc["Statement Date"] !== undefined ? cc["Statement Date"] : cc["Date"];
+        const cNetCol = cc["Net Yield"];
+        const cGrossCol = cc["Gross Interest"];
+        const cTaxCol = cc["Withholding Tax"];
+        const cPeriodCol = cc["Period"] !== undefined ? cc["Period"] : cc["Month"];
+        const cEntries = [];
+        let cRevenue = 0;
+        const cRevByCat = {};
+        if (cDateCol !== undefined) {
+          const cRows = cv.slice(1).filter(function (r) {
+            return r[cDateCol] !== "" && r[cDateCol] !== null && r[cDateCol] !== undefined;
+          });
+          cRows.sort(function (a, b) {
+            const ta = a[cDateCol] instanceof Date ? a[cDateCol].getTime() : 0;
+            const tb = b[cDateCol] instanceof Date ? b[cDateCol].getTime() : 0;
+            return tb - ta;
+          });
+          for (let i = 0; i < cRows.length; i++) {
+            const r = cRows[i];
+            const gross = cGrossCol !== undefined ? (Number(r[cGrossCol]) || 0) : 0;
+            const tax = cTaxCol !== undefined ? (Number(r[cTaxCol]) || 0) : 0;
+            const netRaw = cNetCol !== undefined ? r[cNetCol] : undefined;
+            const hasNet = netRaw !== "" && netRaw !== undefined && netRaw !== null && Number(netRaw) !== 0;
+            const netYield = hasNet ? (Number(netRaw) || 0) : (gross - tax);
+            const period = cPeriodCol !== undefined ? String(r[cPeriodCol] || "").trim() : "";
+            cRevenue += Math.abs(netYield);
+            cRevByCat["CIC MMF Yield"] = (cRevByCat["CIC MMF Yield"] || 0) + Math.abs(netYield);
+            cEntries.push({
+              date: formatDateValue_(r[cDateCol], tz),
+              type: "Revenue",
+              typeKey: "revenue",
+              category: "CIC MMF Yield",
+              description: "CIC Statement" + (period ? " (" + period + ")" : ""),
+              amount: netYield,
+              transactionFee: 0,
+            });
+          }
+        }
+        return {
+          success: true,
+          investmentId: investmentId,
+          entries: cEntries,
+          summary: {
+            revenue: cRevenue,
+            revenueBreakdown: breakdownToArray_(cRevByCat),
+            operatingExpenses: 0,
+            capitalExpenditures: 0,
+            transactionFees: 0,
+            totalExpenditures: 0,
+            totalWithdrawals: 0,
+            withdrawalBreakdown: [],
+          },
+        };
+      }
+    }
 
     rows.sort(function (a, b) {
       const da = a[col["Date"]];

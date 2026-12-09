@@ -661,7 +661,7 @@ function migrateLoansTableToLedger_(options) {
 
     // Retain exact historical Loan Id per user directive!
     const rawLoanId = colLoanId !== undefined ? String(row[colLoanId] || "").trim() : "";
-    if (!rawLoanId) {
+    if (!rawLoanId || /^grand\s*total$/i.test(rawLoanId)) {
       continue;
     }
 
@@ -705,7 +705,7 @@ function migrateLoansTableToLedger_(options) {
     const rawRepay = colRepayAmount !== undefined ? String(row[colRepayAmount] || "") : "0";
     const amountToRepay = Number(rawRepay.replace(/[^0-9.]/g, "")) || 0;
 
-    const interest = Math.max(0, Math.round((amountToRepay - amountBorrowed) * 100) / 100);
+    const interest = Math.max(0, Math.round((amountToRepay - amountBorrowed - trsFee) * 100) / 100);
 
     const rawBal = colBalance !== undefined ? String(row[colBalance] || "") : "0";
     const balanceAmount = Number(rawBal.replace(/[^0-9.]/g, "")) || 0;

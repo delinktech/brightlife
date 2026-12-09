@@ -539,8 +539,9 @@ function provisionConstantsReferenceTables_(ss) {
           "Auto Monthly Statements",
           "Auto Email Receipts",
           "Notification Bcc Email",
+          "Dashboard URL",
         ],
-        ["Setting Value", 1, "FALSE", "TRUE", ""],
+        ["Setting Value", 1, "FALSE", "TRUE", "", ""],
       ],
     },
   ];

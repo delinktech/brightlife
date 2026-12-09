@@ -886,6 +886,7 @@ function readUnifiedInvestmentLedgerValues_(ss) {
           cv[j][cc["Amount"]],
           cc["Transaction Fee"] !== undefined ? cv[j][cc["Transaction Fee"]] : 0,
           cc["Entity Type"] !== undefined ? String(cv[j][cc["Entity Type"]] || "").trim() : "",
+          cc["Payment Status"] !== undefined ? (String(cv[j][cc["Payment Status"]] || "Paid").trim() || "Paid") : "Paid",
         ]);
       }
     }
@@ -900,15 +901,19 @@ function aggregateLedgerByEntity_(ledgerValues) {
     const row = ledgerValues[i];
     const id = String(row[1] || "").trim();
     if (!id) continue;
-    if (!agg[id]) agg[id] = { capitalIn: 0, expenses: 0, revenue: 0, dividends: 0, withdrawals: 0, fees: 0, lastDate: null };
+    if (!agg[id]) agg[id] = { capitalIn: 0, expenses: 0, revenue: 0, dividends: 0, withdrawals: 0, fees: 0, pendingReceivables: 0, pendingReceivablesCount: 0, lastDate: null };
     const a = agg[id];
     const amt = Math.abs(Number(row[5]) || 0);
     const fee = Number(row[6]) || 0;
     const kind = normalizeLedgerType_(row[2]);
     const cat = String(row[3] || "").toLowerCase();
+    const pStatus = String(row[8] || "Paid").trim().toLowerCase();
     if (kind === "capital in") { a.capitalIn += amt; a.fees += fee; }
     else if (kind === "expense") { a.expenses += amt; a.fees += fee; }
-    else if (kind === "revenue") { if (cat === "dividend") a.dividends += amt; else a.revenue += amt; }
+    else if (kind === "revenue") {
+      if (cat === "dividend") a.dividends += amt; else a.revenue += amt;
+      if (pStatus === "pending payment") { a.pendingReceivables += amt; a.pendingReceivablesCount++; }
+    }
     else if (kind === "withdrawal") a.withdrawals += amt;
     const d = row[0] instanceof Date ? row[0] : null;
     if (d && (!a.lastDate || d > a.lastDate)) a.lastDate = d;
@@ -1043,6 +1048,52 @@ function getInvestmentsSummary() {
       totalInvestmentAssets: Math.round((totals.carryingValue + standaloneTotal) * 100) / 100,
       options: getInvestmentEngineOptions_(ss),
     };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * RBAC-guarded RPC to mark a Pending Payment investment cashflow row as Paid.
+ * @param {{ transactionId: string }} payload
+ * @returns {{ success: boolean, transactionId?: string, paymentStatus?: string, alreadyPaid?: boolean, error?: string }}
+ */
+function markInvestmentCashflowPaid(payload) {
+  try {
+    const ctx = requirePermission_("investmentsWrite");
+    const txId = String((payload || {}).transactionId || "").trim();
+    if (!txId) return { success: false, error: "Transaction ID is required." };
+
+    return withInvestmentLock_(function () {
+      const sheet = getRequiredSheet_(SHEETS.INVESTMENT_CASHFLOWS);
+      const vals = sheet.getDataRange().getValues();
+      if (vals.length < 2) return { success: false, error: "No cashflow records found." };
+      const col = getHeaderMap_(vals[0]);
+      const idCol = col["Transaction ID"];
+      const statusCol = col["Payment Status"];
+      if (idCol === undefined) return { success: false, error: "Transaction ID column missing in Investment Cashflows." };
+      if (statusCol === undefined) return { success: false, error: "Payment Status column missing in Investment Cashflows." };
+
+      for (let r = 1; r < vals.length; r++) {
+        if (String(vals[r][idCol] || "").trim().toLowerCase() === txId.toLowerCase()) {
+          const curStatus = String(vals[r][statusCol] || "Paid").trim();
+          if (curStatus.toLowerCase() === "paid") {
+            return { success: true, alreadyPaid: true, transactionId: txId, paymentStatus: "Paid" };
+          }
+          sheet.getRange(r + 1, statusCol + 1).setValue("Paid");
+          appendAuditLog_(
+            "investment.cashflow.paid",
+            "Cashflow",
+            txId,
+            "Marked Pending Payment cashflow as Paid",
+            JSON.stringify({ markedBy: ctx.roleSheetName || ctx.memberName || getCurrentUserEmail_() })
+          );
+          try { clearDashboardCache_(); } catch (e) {}
+          return { success: true, transactionId: txId, paymentStatus: "Paid" };
+        }
+      }
+      return { success: false, error: "Cashflow transaction " + txId + " not found." };
+    });
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -1199,6 +1250,52 @@ function addInvestmentAsset(payload) {
   }
 }
 
+/**
+ * RBAC-guarded RPC to mark a Pending Payment investment cashflow row as Paid.
+ * @param {{ transactionId: string }} payload
+ * @returns {{ success: boolean, transactionId?: string, paymentStatus?: string, alreadyPaid?: boolean, error?: string }}
+ */
+function markInvestmentCashflowPaid(payload) {
+  try {
+    const ctx = requirePermission_("investmentsWrite");
+    const txId = String((payload || {}).transactionId || "").trim();
+    if (!txId) return { success: false, error: "Transaction ID is required." };
+
+    return withInvestmentLock_(function () {
+      const sheet = getRequiredSheet_(SHEETS.INVESTMENT_CASHFLOWS);
+      const vals = sheet.getDataRange().getValues();
+      if (vals.length < 2) return { success: false, error: "No cashflow records found." };
+      const col = getHeaderMap_(vals[0]);
+      const idCol = col["Transaction ID"];
+      const statusCol = col["Payment Status"];
+      if (idCol === undefined) return { success: false, error: "Transaction ID column missing in Investment Cashflows." };
+      if (statusCol === undefined) return { success: false, error: "Payment Status column missing in Investment Cashflows." };
+
+      for (let r = 1; r < vals.length; r++) {
+        if (String(vals[r][idCol] || "").trim().toLowerCase() === txId.toLowerCase()) {
+          const curStatus = String(vals[r][statusCol] || "Paid").trim();
+          if (curStatus.toLowerCase() === "paid") {
+            return { success: true, alreadyPaid: true, transactionId: txId, paymentStatus: "Paid" };
+          }
+          sheet.getRange(r + 1, statusCol + 1).setValue("Paid");
+          appendAuditLog_(
+            "investment.cashflow.paid",
+            "Cashflow",
+            txId,
+            "Marked Pending Payment cashflow as Paid",
+            JSON.stringify({ markedBy: ctx.roleSheetName || ctx.memberName || getCurrentUserEmail_() })
+          );
+          try { clearDashboardCache_(); } catch (e) {}
+          return { success: true, transactionId: txId, paymentStatus: "Paid" };
+        }
+      }
+      return { success: false, error: "Cashflow transaction " + txId + " not found." };
+    });
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
 /** Marks a Tier 1 holding to market (e.g. today's NSE share price). */
 function updateInvestmentValuation(investmentId, currentPrice, unitsHeld) {
   try {
@@ -1226,6 +1323,52 @@ function updateInvestmentValuation(investmentId, currentPrice, unitsHeld) {
         return { success: true, id: id };
       }
       return { success: false, error: "Investment " + id + " not found." };
+    });
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * RBAC-guarded RPC to mark a Pending Payment investment cashflow row as Paid.
+ * @param {{ transactionId: string }} payload
+ * @returns {{ success: boolean, transactionId?: string, paymentStatus?: string, alreadyPaid?: boolean, error?: string }}
+ */
+function markInvestmentCashflowPaid(payload) {
+  try {
+    const ctx = requirePermission_("investmentsWrite");
+    const txId = String((payload || {}).transactionId || "").trim();
+    if (!txId) return { success: false, error: "Transaction ID is required." };
+
+    return withInvestmentLock_(function () {
+      const sheet = getRequiredSheet_(SHEETS.INVESTMENT_CASHFLOWS);
+      const vals = sheet.getDataRange().getValues();
+      if (vals.length < 2) return { success: false, error: "No cashflow records found." };
+      const col = getHeaderMap_(vals[0]);
+      const idCol = col["Transaction ID"];
+      const statusCol = col["Payment Status"];
+      if (idCol === undefined) return { success: false, error: "Transaction ID column missing in Investment Cashflows." };
+      if (statusCol === undefined) return { success: false, error: "Payment Status column missing in Investment Cashflows." };
+
+      for (let r = 1; r < vals.length; r++) {
+        if (String(vals[r][idCol] || "").trim().toLowerCase() === txId.toLowerCase()) {
+          const curStatus = String(vals[r][statusCol] || "Paid").trim();
+          if (curStatus.toLowerCase() === "paid") {
+            return { success: true, alreadyPaid: true, transactionId: txId, paymentStatus: "Paid" };
+          }
+          sheet.getRange(r + 1, statusCol + 1).setValue("Paid");
+          appendAuditLog_(
+            "investment.cashflow.paid",
+            "Cashflow",
+            txId,
+            "Marked Pending Payment cashflow as Paid",
+            JSON.stringify({ markedBy: ctx.roleSheetName || ctx.memberName || getCurrentUserEmail_() })
+          );
+          try { clearDashboardCache_(); } catch (e) {}
+          return { success: true, transactionId: txId, paymentStatus: "Paid" };
+        }
+      }
+      return { success: false, error: "Cashflow transaction " + txId + " not found." };
     });
   } catch (error) {
     return { success: false, error: error.message };
@@ -1263,6 +1406,52 @@ function addInvestmentProject(payload) {
       appendAuditLog_("project.create", "Investment Project", id, "Added " + name, JSON.stringify({ budget: budget }));
       try { clearDashboardCache_(); } catch (e) {}
       return { success: true, id: id };
+    });
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * RBAC-guarded RPC to mark a Pending Payment investment cashflow row as Paid.
+ * @param {{ transactionId: string }} payload
+ * @returns {{ success: boolean, transactionId?: string, paymentStatus?: string, alreadyPaid?: boolean, error?: string }}
+ */
+function markInvestmentCashflowPaid(payload) {
+  try {
+    const ctx = requirePermission_("investmentsWrite");
+    const txId = String((payload || {}).transactionId || "").trim();
+    if (!txId) return { success: false, error: "Transaction ID is required." };
+
+    return withInvestmentLock_(function () {
+      const sheet = getRequiredSheet_(SHEETS.INVESTMENT_CASHFLOWS);
+      const vals = sheet.getDataRange().getValues();
+      if (vals.length < 2) return { success: false, error: "No cashflow records found." };
+      const col = getHeaderMap_(vals[0]);
+      const idCol = col["Transaction ID"];
+      const statusCol = col["Payment Status"];
+      if (idCol === undefined) return { success: false, error: "Transaction ID column missing in Investment Cashflows." };
+      if (statusCol === undefined) return { success: false, error: "Payment Status column missing in Investment Cashflows." };
+
+      for (let r = 1; r < vals.length; r++) {
+        if (String(vals[r][idCol] || "").trim().toLowerCase() === txId.toLowerCase()) {
+          const curStatus = String(vals[r][statusCol] || "Paid").trim();
+          if (curStatus.toLowerCase() === "paid") {
+            return { success: true, alreadyPaid: true, transactionId: txId, paymentStatus: "Paid" };
+          }
+          sheet.getRange(r + 1, statusCol + 1).setValue("Paid");
+          appendAuditLog_(
+            "investment.cashflow.paid",
+            "Cashflow",
+            txId,
+            "Marked Pending Payment cashflow as Paid",
+            JSON.stringify({ markedBy: ctx.roleSheetName || ctx.memberName || getCurrentUserEmail_() })
+          );
+          try { clearDashboardCache_(); } catch (e) {}
+          return { success: true, transactionId: txId, paymentStatus: "Paid" };
+        }
+      }
+      return { success: false, error: "Cashflow transaction " + txId + " not found." };
     });
   } catch (error) {
     return { success: false, error: error.message };
@@ -1312,6 +1501,7 @@ function recordInvestmentCashflow(payload) {
         "Amount": amount,
         "Transaction Fee": fee,
         "Payment Channel": typeof normalizeDepositChannel_ === "function" ? normalizeDepositChannel_(p.paymentChannel) : safeCellText_(p.paymentChannel),
+        "Payment Status": String(p.paymentStatus || "").trim().toLowerCase() === "pending payment" ? "Pending Payment" : "Paid",
         "Reference": safeCellText_(p.reference),
         "Recorded By": safeCellText_(ctx.roleSheetName || ctx.memberName || getCurrentUserEmail_()),
         "Recorded At": Utilities.formatDate(new Date(), tz, "yyyy-MM-dd HH:mm:ss"),
@@ -1331,6 +1521,52 @@ function recordInvestmentCashflow(payload) {
   }
 }
 
+/**
+ * RBAC-guarded RPC to mark a Pending Payment investment cashflow row as Paid.
+ * @param {{ transactionId: string }} payload
+ * @returns {{ success: boolean, transactionId?: string, paymentStatus?: string, alreadyPaid?: boolean, error?: string }}
+ */
+function markInvestmentCashflowPaid(payload) {
+  try {
+    const ctx = requirePermission_("investmentsWrite");
+    const txId = String((payload || {}).transactionId || "").trim();
+    if (!txId) return { success: false, error: "Transaction ID is required." };
+
+    return withInvestmentLock_(function () {
+      const sheet = getRequiredSheet_(SHEETS.INVESTMENT_CASHFLOWS);
+      const vals = sheet.getDataRange().getValues();
+      if (vals.length < 2) return { success: false, error: "No cashflow records found." };
+      const col = getHeaderMap_(vals[0]);
+      const idCol = col["Transaction ID"];
+      const statusCol = col["Payment Status"];
+      if (idCol === undefined) return { success: false, error: "Transaction ID column missing in Investment Cashflows." };
+      if (statusCol === undefined) return { success: false, error: "Payment Status column missing in Investment Cashflows." };
+
+      for (let r = 1; r < vals.length; r++) {
+        if (String(vals[r][idCol] || "").trim().toLowerCase() === txId.toLowerCase()) {
+          const curStatus = String(vals[r][statusCol] || "Paid").trim();
+          if (curStatus.toLowerCase() === "paid") {
+            return { success: true, alreadyPaid: true, transactionId: txId, paymentStatus: "Paid" };
+          }
+          sheet.getRange(r + 1, statusCol + 1).setValue("Paid");
+          appendAuditLog_(
+            "investment.cashflow.paid",
+            "Cashflow",
+            txId,
+            "Marked Pending Payment cashflow as Paid",
+            JSON.stringify({ markedBy: ctx.roleSheetName || ctx.memberName || getCurrentUserEmail_() })
+          );
+          try { clearDashboardCache_(); } catch (e) {}
+          return { success: true, transactionId: txId, paymentStatus: "Paid" };
+        }
+      }
+      return { success: false, error: "Cashflow transaction " + txId + " not found." };
+    });
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * ARC-3: Row 1 Header Spill Formulas & Summary KPIs Materialized View
  * ------------------------------------------------------------------ */
@@ -1340,6 +1576,17 @@ function recordInvestmentCashflow(payload) {
  * across Members, Contributions, Loans, Loan Repayments, Guarantors, Investments, and Investment Projects,
  * purging legacy per-row formula injections.
  */
+/**
+ * Public entry point (visible in Apps Script Editor Run menu) to restore all
+ * Row-1 spill formulas across Members, Contributions, Loans, Guarantors, and Loan Repayments.
+ */
+function restoreAllSpillFormulas() {
+  const ss = getSpreadsheet_();
+  const result = provisionWorkbookSpillFormulas_(ss);
+  console.log("restoreAllSpillFormulas result: " + JSON.stringify(result));
+  return result;
+}
+
 function provisionWorkbookSpillFormulas_(ss) {
   const spreadsheet = ss || getSpreadsheet_();
   const upgraded = [];
@@ -1608,7 +1855,7 @@ function provisionSummaryKpisSheet_(ss) {
       '=IF(IFERROR(SUM(Accounts_Balance), 0) + IF(IFERROR(COUNTIF(Accounts_OrgName, "*CIC*"), 0)=0, IFERROR(LOOKUP(2, 1/(FundStatements_ClosingBalance<>""), FundStatements_ClosingBalance), 0), 0) > 0, IFERROR(SUM(Accounts_Balance), 0) + IF(IFERROR(COUNTIF(Accounts_OrgName, "*CIC*"), 0)=0, IFERROR(LOOKUP(2, 1/(FundStatements_ClosingBalance<>""), FundStatements_ClosingBalance), 0), 0), MAX(0, B4 - B6))',
       "Verified physical bank + MMF cash (fallback to unlent member capital) (KES)",
     ],
-    ["Total_Investment_Assets", baseline.totalInvestmentAssets, "=IFERROR(SUM(Investments_CarryingValue), 0) + IFERROR(SUM(Projects_CarryingValue), 0)", "Combined carrying value of Tier 1 instruments & standalone Tier 2 projects (KES)"],
+    ["Total_Investment_Assets", baseline.totalInvestmentAssets, '=IF(IFERROR(COUNTIFS(Accounts_OrgName, "*CIC MMF*") + COUNTIFS(Accounts_OrgName, "*Mansa X*"), 0) > 0, IFERROR(SUMIFS(Investments_CarryingValue, Investments_AssetClass, "<>Money Market Fund"), 0), IFERROR(SUM(Investments_CarryingValue), 0)) + IFERROR(SUM(Projects_CarryingValue), 0)', "Combined carrying value of Tier 1 instruments & standalone Tier 2 projects (MMF de-duplicated when held in Accounts) (KES)"],
     ["Total_Group_Assets", baseline.totalGroupAssets, "=B11 + B6 + B12", "Total Group Assets = Net Cash Position + Outstanding Loans + Investment Assets (KES)"],
     [
       "Active_PAR_Amount",
@@ -1714,6 +1961,21 @@ function computeSummaryKpisBaseline_(ss) {
     }
   } catch (eC) {}
 
+  let hasMmfInAccounts = false;
+  try {
+    const accSheet = getSheetByNameInsensitive_(spreadsheet, SHEETS.ACCOUNTS);
+    if (accSheet && accSheet.getLastRow() > 1) {
+      const aVals = accSheet.getDataRange().getValues();
+      const aCol = getHeaderMap_(aVals[0]);
+      const orgCol = aCol["Org. Name"] !== undefined ? aCol["Org. Name"] : aCol["Account Name"];
+      if (orgCol !== undefined) {
+        hasMmfInAccounts = aVals.slice(1).some(function (r) {
+          return /cic\s*mmf|mansa\s*x/i.test(String(r[orgCol] || ""));
+        });
+      }
+    }
+  } catch (eAcc) {}
+
   let totalInvestmentAssets = 0;
   try {
     const invSheet = getSheetByNameInsensitive_(spreadsheet, SHEETS.INVESTMENTS);
@@ -1722,6 +1984,9 @@ function computeSummaryKpisBaseline_(ss) {
       const iCol = getHeaderMap_(iVals[0]);
       for (let r = 1; r < iVals.length; r++) {
         if (iCol["Investment ID"] !== undefined && !iVals[r][iCol["Investment ID"]]) continue;
+        if (hasMmfInAccounts && iCol["Asset Class"] !== undefined && String(iVals[r][iCol["Asset Class"]] || "").trim().toLowerCase() === "money market fund") {
+          continue;
+        }
         const v = valueInvestmentRow_(iVals[r], iCol);
         if (v && v.carryingValue > 0) totalInvestmentAssets += v.carryingValue;
       }

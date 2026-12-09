@@ -1,3 +1,46 @@
+function validateContributionInput_(data, values, col, opts) {
+  const options = opts || {};
+  const memberId = String((data && data.memberId) || "").trim();
+  const memberName = String((data && data.memberName) || "").trim();
+  if (!memberId && !memberName) {
+    throw new Error("Member Name or Member ID is required.");
+  }
+
+  const amount = Number(data && data.amount);
+  if (!isFinite(amount) || amount <= 0) {
+    throw new Error("Transaction amount must be greater than zero.");
+  }
+
+  const rawDate = data && data.date ? new Date(data.date) : null;
+  if (!rawDate || isNaN(rawDate.getTime())) {
+    throw new Error("A valid transaction date is required.");
+  }
+
+  const mode = String((data && (data.mode || data.channel)) || "").trim();
+  if (!mode) {
+    throw new Error("Deposit channel is required.");
+  }
+
+  const tid = String((data && data.tid) || "").trim();
+  const isCashOrOffset = mode.toLowerCase() === "cash" || mode.toLowerCase().indexOf("offset") !== -1;
+  if ((options.requireTid || !isCashOrOffset) && !tid) {
+    throw new Error("Reference / Transaction ID is required for " + mode + " transactions.");
+  }
+
+  if (tid && col["Transaction ID"] !== undefined && Array.isArray(values)) {
+    const tidLower = tid.toLowerCase();
+    const statusIdx = col["Status"];
+    for (let r = 1; r < values.length; r++) {
+      const rowTid = String(values[r][col["Transaction ID"]] || "").trim().toLowerCase();
+      if (!rowTid || rowTid !== tidLower) continue;
+      const rowStatus = statusIdx !== undefined ? String(values[r][statusIdx] || "").trim().toLowerCase() : "";
+      if (rowStatus !== "rejected" && rowStatus !== "cancelled") {
+        throw new Error("Duplicate Reference / Transaction ID '" + tid + "' already exists in the ledger.");
+      }
+    }
+  }
+}
+
 function saveContribution(data) {
   requirePermission_("contributionsWrite");
   const ss = getSpreadsheet_();
@@ -14,13 +57,26 @@ function saveContribution(data) {
   const col = getHeaderMap_(headers);
 
   // Extract clean memberId and memberName if passed in compound format e.g. "BL01 — Beatrice Mwangi"
-  let memberId = String(data.memberId || "").trim();
-  let memberName = String(data.memberName || "").trim();
+  let memberId = String((data && data.memberId) || "").trim();
+  let memberName = String((data && data.memberName) || "").trim();
   if (memberName && memberName.indexOf("—") !== -1) {
     const parts = memberName.split("—");
     if (!memberId) memberId = parts[0].trim();
     memberName = parts.slice(1).join("—").trim();
   }
+
+  validateContributionInput_(
+    {
+      memberId: memberId,
+      memberName: memberName,
+      amount: data && data.amount,
+      date: data && data.date,
+      mode: data && (data.mode || data.channel),
+      tid: data && data.tid,
+    },
+    values,
+    col
+  );
 
   const newRow = new Array(headers.length).fill("");
   newRow[col["Date"]] = data.date ? new Date(data.date) : new Date();
@@ -116,6 +172,173 @@ function saveContribution(data) {
   }
 
   return { success: true, receipt: receiptResult };
+}
+
+/**
+ * Atomically records a single lump-sum deposit split between Monthly Contribution (Savings)
+ * and a Loan Payment, appending -SAV and -LN suffixes to the base Transaction ID so both
+ * entries remain uniquely identifiable and traceable to the same receipt.
+ */
+function saveSplitTransaction(data) {
+  requirePermission_("contributionsWrite");
+  requirePermission_("loanPayment");
+
+  if (!data || typeof data !== "object") {
+    throw new Error("Split transaction payload is required.");
+  }
+
+  let memberId = String(data.memberId || "").trim();
+  let memberName = String(data.memberName || "").trim();
+  if (memberName && memberName.indexOf("—") !== -1) {
+    const parts = memberName.split("—");
+    if (!memberId) memberId = parts[0].trim();
+    memberName = parts.slice(1).join("—").trim();
+  }
+  if (!memberId && !memberName) {
+    throw new Error("Member Name or Member ID is required.");
+  }
+
+  const loanId = String(data.loanId || "").trim();
+  if (!loanId) {
+    throw new Error("Please select the Loan Facility for the loan repayment portion.");
+  }
+
+  const totalAmount = Number(data.totalAmount !== undefined ? data.totalAmount : data.amount);
+  const savingsAmount = Number(data.savingsAmount);
+  const loanAmount = Number(data.loanAmount);
+
+  if (!isFinite(totalAmount) || totalAmount <= 0) {
+    throw new Error("Total receipt amount must be greater than zero.");
+  }
+  if (!isFinite(savingsAmount) || savingsAmount <= 0) {
+    throw new Error("Monthly Contribution portion must be greater than zero.");
+  }
+  if (!isFinite(loanAmount) || loanAmount <= 0) {
+    throw new Error("Loan Repayment portion must be greater than zero.");
+  }
+  if (Math.abs((savingsAmount + loanAmount) - totalAmount) >= 0.01) {
+    throw new Error(
+      "Split amounts (KES " + (savingsAmount + loanAmount).toLocaleString() +
+      ") must equal Total Receipt Amount (KES " + totalAmount.toLocaleString() + ")."
+    );
+  }
+
+  const baseTid = String(data.tid || "").trim().toUpperCase();
+  if (!baseTid) {
+    throw new Error("Reference / Transaction ID is required for split transactions.");
+  }
+
+  const rawDate = data.date ? new Date(data.date) : null;
+  if (!rawDate || isNaN(rawDate.getTime())) {
+    throw new Error("A valid transaction date is required.");
+  }
+
+  const mode = String(data.mode || data.channel || "").trim();
+  if (!mode) {
+    throw new Error("Deposit channel is required.");
+  }
+
+  const ss = getSpreadsheet_();
+  let sheet = ss.getSheetByName(SHEETS.CONTRIBUTIONS);
+  const range = ss.getRangeByName("BL_CONTRIBUTIONS");
+  if (range) sheet = range.getSheet();
+  if (!sheet) throw new Error("Contributions sheet not found.");
+
+  const values = sheet.getDataRange().getValues();
+  const col = getHeaderMap_(values[0]);
+
+  const savTid = baseTid + "-SAV";
+  const loanTid = baseTid + "-LN";
+
+  // Ensure neither baseTid nor split-suffixed TIDs already exist
+  [baseTid, savTid, loanTid].forEach(function (candidateTid) {
+    validateContributionInput_(
+      {
+        memberId: memberId,
+        memberName: memberName,
+        amount: totalAmount,
+        date: data.date,
+        mode: mode,
+        tid: candidateTid,
+      },
+      values,
+      col,
+      { requireTid: true }
+    );
+  });
+
+  // Pre-verify loan ownership & active status before writing either ledger row
+  if (typeof getMemberActiveLoans === "function") {
+    const lnRes = getMemberActiveLoans(memberId, memberName);
+    const activeLoans = (lnRes && lnRes.success && Array.isArray(lnRes.loans)) ? lnRes.loans : [];
+    const matchedLoan = activeLoans.find(function (l) {
+      return String(l.loanId || "").trim().toLowerCase() === loanId.toLowerCase();
+    });
+    if (!matchedLoan) {
+      throw new Error("Selected Loan Facility (" + loanId + ") is not an active loan for this member.");
+    }
+  }
+
+  const savingsResult = saveContribution({
+    date: data.date,
+    amount: savingsAmount,
+    memberName: memberName,
+    memberId: memberId,
+    mode: mode,
+    tid: savTid,
+    type: "Monthly Contribution",
+    autoApprove: data.autoApprove,
+  });
+
+  if (!savingsResult || !savingsResult.success) {
+    throw new Error((savingsResult && savingsResult.error) || "Failed to record savings portion.");
+  }
+
+  if (typeof processLoanPayment !== "function") {
+    throw new Error("processLoanPayment service is unavailable.");
+  }
+
+  const loanResult = processLoanPayment({
+    borrower: memberName || memberId,
+    memberId: memberId,
+    loanId: loanId,
+    date: data.date,
+    amount: loanAmount,
+    mode: mode,
+    tid: loanTid,
+  });
+
+  if (!loanResult || !loanResult.success) {
+    throw new Error((loanResult && loanResult.error) || "Failed to record loan repayment portion.");
+  }
+
+  if (typeof appendAuditLog_ === "function") {
+    appendAuditLog_(
+      "contribution.split_create",
+      "Contribution",
+      memberId || "",
+      "Split Payment (" + baseTid + ") — Savings " + savingsAmount + " + Loan " + loanAmount,
+      JSON.stringify({
+        memberId: memberId,
+        memberName: memberName,
+        loanId: loanId,
+        totalAmount: totalAmount,
+        savingsAmount: savingsAmount,
+        loanAmount: loanAmount,
+        savingsTid: savTid,
+        loanTid: loanTid,
+        mode: mode,
+      })
+    );
+  }
+
+  return {
+    success: true,
+    savingsTid: savTid,
+    loanTid: loanTid,
+    savingsResult: savingsResult,
+    loanResult: loanResult,
+  };
 }
 
 function getContributionsData(page, limit) {
@@ -305,22 +528,57 @@ function updateContributionStatus(params) {
       if (repSheet && repSheet.getLastRow() > 1) {
         const repVals = repSheet.getDataRange().getValues();
         const repCol = getHeaderMap_(repVals[0]);
-        for (let rr = 1; rr < repVals.length; rr++) {
-          const rMid = repCol["Member ID"] !== undefined ? String(repVals[rr][repCol["Member ID"]] || "").trim() : "";
-          const rAmt = Number(repVals[rr][repCol["Total Paid"]]) || 0;
-          if (rMid === paymentMid && rAmt === paymentAmount) {
-            if (repCol["Status"] !== undefined) repSheet.getRange(rr + 1, repCol["Status"] + 1).setValue(newStatus);
-            if (repCol["Verified By"] !== undefined) repSheet.getRange(rr + 1, repCol["Verified By"] + 1).setValue(session.email || "Treasurer");
-            
-            // Execute loan balance reduction waterfall if moving to Approved
-            if (newStatus === "Approved") {
-              const pId = repCol["Payment ID"] !== undefined ? String(repVals[rr][repCol["Payment ID"]] || "").trim() : "";
-              if (pId) {
-                updateLoanRepaymentStatus({ paymentId: pId, status: "Approved", skipReceipt: true });
+        const rowTidClean = col["Transaction ID"] !== undefined
+          ? String(values[targetRow - 1][col["Transaction ID"]] || tid || "").trim()
+          : String(tid || "").trim();
+        let matchedRepIdx = -1;
+
+        // 1. Prefer exact Transaction ID match (prioritizing Pending rows)
+        if (rowTidClean && repCol["Transaction ID"] !== undefined) {
+          let firstTidIdx = -1;
+          for (let rr = 1; rr < repVals.length; rr++) {
+            const rTid = String(repVals[rr][repCol["Transaction ID"]] || "").trim();
+            if (rTid === rowTidClean) {
+              if (firstTidIdx === -1) firstTidIdx = rr;
+              const rStat = repCol["Status"] !== undefined ? String(repVals[rr][repCol["Status"]] || "").trim() : "";
+              if (rStat === "Pending") {
+                matchedRepIdx = rr;
+                break;
               }
             }
-            break;
           }
+          if (matchedRepIdx === -1) matchedRepIdx = firstTidIdx;
+        }
+
+        // 2. Fallback: match by Member ID + Amount (prioritizing Pending rows)
+        if (matchedRepIdx === -1) {
+          let firstAmtIdx = -1;
+          for (let rr = 1; rr < repVals.length; rr++) {
+            const rMid = repCol["Member ID"] !== undefined ? String(repVals[rr][repCol["Member ID"]] || "").trim() : "";
+            const rAmt = Number(repVals[rr][repCol["Total Paid"]]) || 0;
+            if (rMid === paymentMid && rAmt === paymentAmount) {
+              if (firstAmtIdx === -1) firstAmtIdx = rr;
+              const rStat = repCol["Status"] !== undefined ? String(repVals[rr][repCol["Status"]] || "").trim() : "";
+              if (rStat === "Pending") {
+                matchedRepIdx = rr;
+                break;
+              }
+            }
+          }
+          if (matchedRepIdx === -1) matchedRepIdx = firstAmtIdx;
+        }
+
+        if (matchedRepIdx !== -1) {
+          const pId = repCol["Payment ID"] !== undefined ? String(repVals[matchedRepIdx][repCol["Payment ID"]] || "").trim() : "";
+          if (pId && typeof updateLoanRepaymentStatus === "function") {
+            // Let updateLoanRepaymentStatus perform the Pending -> Approved transition
+            // so it executes the waterfall balance deduction on Loans before marking Approved.
+            updateLoanRepaymentStatus({ paymentId: pId, status: newStatus, skipReceipt: true });
+          } else {
+            if (repCol["Status"] !== undefined) repSheet.getRange(matchedRepIdx + 1, repCol["Status"] + 1).setValue(newStatus);
+            if (repCol["Verified By"] !== undefined) repSheet.getRange(matchedRepIdx + 1, repCol["Verified By"] + 1).setValue(session.email || "Treasurer");
+          }
+          SpreadsheetApp.flush();
         }
       }
     }

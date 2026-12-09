@@ -437,6 +437,7 @@ function getHomeAnalyticsByRange_(rangeKey) {
 
   const monthLabels = [];
   const monthValues = [];
+
   const trendMonths = effectiveRange === "this_month" ? 6 : 12;
   for (let m = trendMonths - 1; m >= 0; m--) {
     const d = new Date(now.getFullYear(), now.getMonth() - m, 1);
@@ -892,7 +893,7 @@ function getAccountsBalanceChartData_() {
     if (
       col["Org. Name"] === undefined ||
       col["Acc. Number"] === undefined ||
-      col["Balance"] === undefined
+      (col["Statement Balance"] === undefined && col["Balance"] === undefined)
     ) {
       return { labels: labels, values: values, rows: rows };
     }
@@ -901,12 +902,18 @@ function getAccountsBalanceChartData_() {
       const row = raw[i];
       const org = String(row[col["Org. Name"]] || "").trim();
       const number = String(row[col["Acc. Number"]] || "").trim();
-      const balance = Number(row[col["Balance"]]) || 0;
+      const rawStmtBal = col["Statement Balance"] !== undefined ? row[col["Statement Balance"]] : undefined;
+      const hasStmtBal = rawStmtBal !== "" && rawStmtBal !== undefined && rawStmtBal !== null;
+      const balance = hasStmtBal
+        ? (Number(rawStmtBal) || 0)
+        : (col["Balance"] !== undefined ? (Number(row[col["Balance"]]) || 0) : 0);
       if (!org && !number) continue;
       const labelBase = org || "Account";
       const numberTail = number ? " • " + number.slice(-4) : "";
-      labels.push(labelBase + numberTail);
-      values.push(balance);
+      if (balance > 0) {
+        labels.push(labelBase + numberTail);
+        values.push(balance);
+      }
       rows.push({
         orgName: org,
         accountNumber: number,
@@ -972,7 +979,43 @@ function buildInvestmentHomeCharts_(tz, now, effectiveRange, rangeBounds) {
     // optional sheet
   }
 
+  // Tier 2: Also include Investment Projects (e.g., PRJ-001) in investedVsRevenue
+  try {
+    const prjSheet = getSheetByNameInsensitive_(ss, SHEETS.INVESTMENT_PROJECTS);
+    if (prjSheet) {
+      const pValues = typeof getSheetValuesCached_ === "function" ? getSheetValuesCached_(ss, prjSheet) : prjSheet.getDataRange().getValues();
+      if (pValues.length > 1) {
+        const pCol = getHeaderMap_(pValues[0]);
+        if (
+          pCol["Project ID"] !== undefined &&
+          pCol["Capital Deployed"] !== undefined &&
+          pCol["Cumulative Revenue"] !== undefined
+        ) {
+          const pNameCol = pCol["Project Name"] !== undefined ? pCol["Project Name"] : pCol["Name"];
+          for (let i = 1; i < pValues.length; i++) {
+            const row = pValues[i];
+            if (!row[pCol["Project ID"]]) continue;
+            let name = pNameCol !== undefined ? String(row[pNameCol] || "").trim() : "";
+            if (!name) name = String(row[pCol["Project ID"]]);
+            if (name.length > 28) {
+              name = name.substring(0, 26) + "\u2026";
+            }
+            investedVsRevenue.push({
+              label: name,
+              invested: Number(row[pCol["Capital Deployed"]]) || 0,
+              revenue: Number(row[pCol["Cumulative Revenue"]]) || 0,
+            });
+          }
+        }
+      }
+    }
+  } catch (ePrj) {
+    // optional sheet
+  }
+
   let repaymentsInflow = 0;
+  let loanInterestInflow = 0;
+  let loanFeesInflow = 0;
   try {
     const repSheet = getSheetByNameInsensitive_(ss, SHEETS.LOAN_REPAYMENTS);
     if (repSheet && repSheet.getLastRow() > 1) {
@@ -984,6 +1027,8 @@ function buildInvestmentHomeCharts_(tz, now, effectiveRange, rangeBounds) {
             ? rc["Payment Date"]
             : (rc["Repayment Date"] !== undefined ? rc["Repayment Date"] : rc["Date"]);
         const rAmtCol = rc["Total Paid"] !== undefined ? rc["Total Paid"] : rc["Amount"];
+        const rIntCol = rc["Interest Paid"] !== undefined ? rc["Interest Paid"] : rc["Interest"];
+        const rFeeCol = rc["Fees Paid"] !== undefined ? rc["Fees Paid"] : (rc["Fees"] !== undefined ? rc["Fees"] : rc["Penalty"]);
         const rStatCol = rc["Status"];
 
         if (rDateCol !== undefined && rAmtCol !== undefined) {
@@ -996,6 +1041,8 @@ function buildInvestmentHomeCharts_(tz, now, effectiveRange, rangeBounds) {
             if (stat !== "" && stat !== "approved") continue;
 
             repaymentsInflow += Number(row[rAmtCol]) || 0;
+            if (rIntCol !== undefined) loanInterestInflow += Number(row[rIntCol]) || 0;
+            if (rFeeCol !== undefined) loanFeesInflow += Number(row[rFeeCol]) || 0;
           }
         }
       }
@@ -1114,6 +1161,16 @@ function buildInvestmentHomeCharts_(tz, now, effectiveRange, rangeBounds) {
     // optional sheet
   }
 
+  if (loanInterestInflow > 0) {
+    revenueByCategoryMap["Loan Interest"] = (revenueByCategoryMap["Loan Interest"] || 0) + loanInterestInflow;
+  }
+  if (loanFeesInflow > 0) {
+    revenueByCategoryMap["Loan Fees"] = (revenueByCategoryMap["Loan Fees"] || 0) + loanFeesInflow;
+  }
+  if (fundYieldInflow > 0) {
+    revenueByCategoryMap["CIC MMF Yield"] = (revenueByCategoryMap["CIC MMF Yield"] || 0) + fundYieldInflow;
+  }
+
   const trendMonths = effectiveRange === "this_month" ? 6 : 12;
   const monthLabels = [];
   const revenueSeries = [];
@@ -1171,6 +1228,7 @@ function buildInvestmentHomeCharts_(tz, now, effectiveRange, rangeBounds) {
  */
 function buildExposureTrajectory_(ss, tz, now, effectiveRange, cachedContributionRows, cachedLoanRows) {
   const spreadsheet = ss || getSpreadsheet_();
+
   const trendMonths = effectiveRange === "this_month" ? 6 : 12;
 
   const contribEntries = [];
