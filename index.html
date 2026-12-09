@@ -5,7 +5,19 @@
   <base target="_top">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0F2A44">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
   <title>Brightlife SHG</title>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").catch(function (err) {
+          console.warn("ServiceWorker registration failed:", err);
+        });
+      });
+    }
+  </script>
   <script>
     (function () {
       try {
@@ -656,7 +668,10 @@
     }
 
     /* Column visibility toggle rules: hiding columns by table class */
-    table.hide-col-m-shares .col-m-shares,
+    table.hide-col-m-nid .col-m-nid,
+    table.hide-col-m-phone .col-m-phone,
+    table.hide-col-m-email .col-m-email,
+    table.hide-col-m-savings .col-m-savings,
     table.hide-col-m-taken .col-m-taken,
     table.hide-col-m-balance .col-m-balance,
     table.hide-col-m-guaranteed .col-m-guaranteed,
@@ -1150,6 +1165,22 @@
           </div>
           <h2 class="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Brightlife SHG</h2>
           <p class="text-xs text-slate-500 dark:text-slate-400 mb-6 font-medium">Financial Operating System &amp; Member Portal</p>
+
+          <!-- Session Expired Banner (shown when 1-hour OAuth token expires) -->
+          <div id="session-error-banner" role="alert" class="hidden text-left p-3.5 mb-5 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/80 text-amber-950 dark:text-amber-100 shadow-xs">
+            <div class="flex items-start gap-2.5">
+              <i class="fas fa-clock-rotate-left text-amber-600 dark:text-amber-400 text-sm shrink-0 mt-0.5"></i>
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-bold text-amber-950 dark:text-amber-50">Session Expired</div>
+                <p id="session-error-banner-msg" class="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed mt-0.5">
+                  Your 1-hour Google session expired. Please sign in again.
+                </p>
+                <p class="text-[11px] font-semibold text-amber-950 dark:text-amber-100 mt-1.5">
+                  Click <span class="underline decoration-amber-500/70">Continue with Google</span> below to resume.
+                </p>
+              </div>
+            </div>
+          </div>
 
           <!-- Prompt Box -->
           <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 text-left mb-6 space-y-2">
@@ -6562,6 +6593,20 @@
           </tbody>
         </table>
       </div>
+
+      <div id="pf-contrib-pagination" class="hidden mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+        <span id="pf-contrib-page-info" class="font-medium tabular-nums">Showing 1–6 of 12</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="pf-contrib-prev" onclick="changePfContribPage(-1)" disabled
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed font-semibold transition-colors">
+            Prev
+          </button>
+          <button type="button" id="pf-contrib-next" onclick="changePfContribPage(1)" disabled
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed font-semibold transition-colors">
+            Next
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Right: My Active Loans & Guarantor Liabilities -->
@@ -6634,6 +6679,20 @@
         </tbody>
       </table>
     </div>
+
+    <div id="pf-loan-repayments-pagination" class="hidden mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+      <span id="pf-loan-repayments-page-info" class="font-medium tabular-nums">Showing 1–6 of 12</span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="pf-loan-repayments-prev" onclick="changePfRepaymentPage(-1)" disabled
+          class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed font-semibold transition-colors">
+          Prev
+        </button>
+        <button type="button" id="pf-loan-repayments-next" onclick="changePfRepaymentPage(1)" disabled
+          class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed font-semibold transition-colors">
+          Next
+        </button>
+      </div>
+    </div>
   </div>
 
 </section>
@@ -6700,7 +6759,7 @@
       <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
         <i class="fas fa-search text-xs"></i>
       </div>
-      <input type="text" id="member-search-input" oninput="filterMembersTable()" placeholder="Search member by name, ID, or National ID..."
+      <input type="text" id="member-search-input" oninput="filterMembersTable()" placeholder="Search by name, ID, National ID, phone, or email..."
         class="w-full pl-8 pr-3 py-2 min-h-[44px] sm:min-h-[38px] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500 transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500" />
     </div>
 
@@ -6750,8 +6809,17 @@
         </button>
         <div id="members-col-view-menu" class="column-view-menu hidden">
           <div class="column-view-header">Toggle columns</div>
-          <div class="column-view-item" onclick="toggleTableColumn('member-table', 'col-m-shares', this)">
-            <span class="col-check"><i class="fas fa-check"></i></span> <span>Shares (%)</span>
+          <div class="column-view-item" onclick="toggleTableColumn('member-table', 'col-m-nid', this)">
+            <span class="col-check"><i class="fas fa-check hidden"></i></span> <span>National ID</span>
+          </div>
+          <div class="column-view-item" onclick="toggleTableColumn('member-table', 'col-m-phone', this)">
+            <span class="col-check"><i class="fas fa-check hidden"></i></span> <span>Phone</span>
+          </div>
+          <div class="column-view-item" onclick="toggleTableColumn('member-table', 'col-m-email', this)">
+            <span class="col-check"><i class="fas fa-check hidden"></i></span> <span>Email</span>
+          </div>
+          <div class="column-view-item" onclick="toggleTableColumn('member-table', 'col-m-savings', this)">
+            <span class="col-check"><i class="fas fa-check"></i></span> <span>Savings &amp; Share</span>
           </div>
           <div class="column-view-item" onclick="toggleTableColumn('member-table', 'col-m-taken', this)">
             <span class="col-check"><i class="fas fa-check"></i></span> <span>Loan Taken</span>
@@ -6808,24 +6876,21 @@
       </button>
     </div>
     <div class="overflow-x-auto">
-      <table id="member-table" class="shadcn-table">
+      <table id="member-table" class="shadcn-table hide-col-m-nid hide-col-m-phone hide-col-m-email">
         <thead>
           <tr>
-            <th class="col-m-name cursor-pointer select-none hover:text-slate-900 dark:hover:text-white transition-colors" onclick="sortMembers('name')" id="th-m-name" title="Click to sort by member name (Asc / Desc / Default)" aria-sort="none">
+            <th class="col-m-name sticky left-0 z-10 bg-slate-50 dark:bg-[#090d16] border-r border-slate-100 dark:border-slate-800/80 cursor-pointer select-none hover:text-slate-900 dark:hover:text-white transition-colors" onclick="sortMembers('name')" id="th-m-name" title="Click to sort by member name (Asc / Desc / Default)" aria-sort="none">
               <div class="inline-flex items-center gap-1.5">
                 <span>Member</span>
                 <span class="sort-icon text-[10px] text-slate-300 dark:text-slate-600"><i class="fas fa-sort"></i></span>
               </div>
             </th>
-            <th class="col-m-savings text-right cursor-pointer select-none hover:text-slate-900 dark:hover:text-white transition-colors" onclick="sortMembers('savings')" id="th-m-savings" title="Click to sort by amount saved (Asc / Desc / Default)" aria-sort="none">
+            <th class="col-m-nid text-left whitespace-nowrap">National ID</th>
+            <th class="col-m-phone text-left whitespace-nowrap">Phone</th>
+            <th class="col-m-email text-left whitespace-nowrap">Email</th>
+            <th class="col-m-savings text-right cursor-pointer select-none hover:text-slate-900 dark:hover:text-white transition-colors" onclick="sortMembers('savings')" id="th-m-savings" title="Click to sort by savings (Asc / Desc / Default)" aria-sort="none">
               <div class="inline-flex items-center justify-end gap-1.5 w-full">
-                <span>Amount Saved</span>
-                <span class="sort-icon text-[10px] text-slate-300 dark:text-slate-600"><i class="fas fa-sort"></i></span>
-              </div>
-            </th>
-            <th class="col-m-shares text-center cursor-pointer select-none hover:text-slate-900 dark:hover:text-white transition-colors" onclick="sortMembers('shares')" id="th-m-shares" title="Click to sort by shares percentage (Asc / Desc / Default)" aria-sort="none">
-              <div class="inline-flex items-center justify-center gap-1.5 w-full">
-                <span>Shares (%)</span>
+                <span>Savings &amp; Share</span>
                 <span class="sort-icon text-[10px] text-slate-300 dark:text-slate-600"><i class="fas fa-sort"></i></span>
               </div>
             </th>
@@ -6876,7 +6941,7 @@
         </thead>
         <tbody id="member-table-body" class="divide-y divide-slate-100 dark:divide-slate-800/70">
           <tr>
-            <td colspan="11" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
+            <td colspan="13" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
               <i class="fas fa-spinner fa-spin mr-2"></i> Loading members...
             </td>
           </tr>
@@ -7252,7 +7317,47 @@
         </div>
       </div>
 
-      <!-- Transaction Type (Positioned directly after Member) -->
+      <!-- Optional M-Pesa SMS Auto-Fill Helper (100% Client-Side, Privacy-Safe) -->
+      <div id="c-sms-helper-card" class="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 overflow-hidden transition-all">
+        <button type="button" id="c-sms-toggle-btn" onclick="toggleContributionSmsBox()"
+          class="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-emerald-100/40 dark:hover:bg-emerald-900/20 transition-colors">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="h-7 w-7 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 text-[10px] font-bold">
+              SMS
+            </span>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">Auto-fill from M-Pesa SMS</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
+                  Optional
+                </span>
+              </div>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                Paste confirmation SMS to fill Date, Amount, Channel &amp; Ref
+              </p>
+            </div>
+          </div>
+          <i id="c-sms-chevron" class="fas fa-chevron-down text-[11px] text-slate-400 transition-transform duration-200"></i>
+        </button>
+
+        <div id="c-sms-body" class="hidden px-3.5 pb-3 pt-1 space-y-2 border-t border-emerald-200/70 dark:border-emerald-800/50">
+          <textarea id="c-sms-input" rows="3" oninput="onContributionSmsInput()"
+            placeholder="Paste M-Pesa SMS here (e.g. UL19X8K2M4 Confirmed. Ksh1,500.00 paid to EQUITY PAYBILL ACCOUNT...)"
+            class="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-mono text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none resize-none"></textarea>
+
+          <div id="c-sms-status" class="hidden rounded-lg px-2.5 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-1.5"></div>
+
+          <div class="flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+            <span class="flex items-center gap-1">
+              <i class="fas fa-lock text-emerald-600 dark:text-emerald-400"></i>
+              <span>Parsed locally in browser — your M-Pesa balance is never saved.</span>
+            </span>
+            <button type="button" onclick="clearContributionSmsBox()" class="underline hover:text-slate-700 dark:hover:text-slate-200 shrink-0">Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Transaction Type (Positioned directly after Member & SMS Helper) -->
       <div>
         <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Transaction Type</label>
         <div id="select-ctype-wrapper" data-shadcn-select class="relative">
@@ -7270,6 +7375,10 @@
               <span class="item-text">Loan Payment</span>
               <span class="item-id">Repayment</span>
             </div>
+            <div class="shadcn-dropdown-item" data-value="Split Payment">
+              <span class="item-text">Split Payment</span>
+              <span class="item-id">Savings + Loan</span>
+            </div>
             <div class="shadcn-dropdown-item" data-value="Membership Fee">
               <span class="item-text">Membership Fee</span>
               <span class="item-id">Joining</span>
@@ -7278,16 +7387,20 @@
         </div>
       </div>
 
-      <!-- Dynamic Loan Selector Field (Appears only when Loan Payment is selected) -->
+      <!-- Dynamic Loan Selector Field (Appears for Loan Payment or Split Payment) -->
       <div id="c-loan-select-wrapper" class="hidden">
         <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">
           <span>Select Loan Facility</span>
           <span id="c-loan-count-badge" class="text-[10px] text-sky-700 dark:text-sky-400 font-mono font-normal"></span>
         </label>
-        <select id="c-loan-id"
-          class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none">
-          <option value="">-- Choose Loan --</option>
-        </select>
+        <div id="select-cloan-wrapper" data-shadcn-select class="relative">
+          <input type="hidden" id="c-loan-id" value="" />
+          <button type="button" id="c-loan-trigger" class="shadcn-select-trigger">
+            <span class="shadcn-select-label">-- Choose Loan --</span>
+            <i class="fas fa-chevron-down"></i>
+          </button>
+          <div id="c-loan-menu" class="shadcn-dropdown-menu hidden"></div>
+        </div>
         <div id="c-loan-details-card" class="mt-2 p-2.5 bg-slate-50 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 rounded-lg text-xs text-slate-600 dark:text-slate-300 hidden">
           <div class="flex justify-between items-center text-[11px] mb-1">
             <span class="text-slate-500 dark:text-slate-400">Repayment Total:</span>
@@ -7316,9 +7429,46 @@
           </div>
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Amount (KSh)</label>
-          <input type="number" id="c-amount" required placeholder="0.00"
+          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <span id="c-amount-label">Amount (KSh)</span>
+          </label>
+          <input type="number" id="c-amount" step="0.01" min="0.01" required placeholder="0.00" oninput="recalcContributionSplit()"
             class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-medium text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none">
+        </div>
+      </div>
+
+      <!-- Split Allocation Card (Appears only when Split Payment is selected) -->
+      <div id="c-split-wrapper" class="hidden rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/50 dark:bg-sky-950/20 p-3.5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">Split Allocation</span>
+          <span id="c-split-balance-badge" class="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+            Enter split amounts
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Monthly Contribution (KSh)</label>
+            <input type="number" id="c-split-savings" step="0.01" min="0.01" placeholder="2000.00" oninput="recalcContributionSplit()"
+              class="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono tabular-nums text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Loan Repayment (KSh)</label>
+            <input type="number" id="c-split-loan" step="0.01" min="0.01" placeholder="3000.00" oninput="recalcContributionSplit()"
+              class="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono tabular-nums text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none" />
+          </div>
+        </div>
+
+        <div id="c-split-preview" class="rounded-lg bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-2.5 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+          <div class="text-slate-500 dark:text-slate-400 font-medium">Posts 2 linked Pending ledger entries in one submit:</div>
+          <div class="flex justify-between font-mono tabular-nums">
+            <span>1. Monthly Contribution (<span id="c-prev-sav-ref">REF-SAV</span>)</span>
+            <span id="c-prev-sav-amt" class="font-semibold text-slate-800 dark:text-slate-100">KSh 0.00</span>
+          </div>
+          <div class="flex justify-between font-mono tabular-nums">
+            <span>2. Loan Payment (<span id="c-prev-ln-ref">REF-LN</span>)</span>
+            <span id="c-prev-ln-amt" class="font-semibold text-slate-800 dark:text-slate-100">KSh 0.00</span>
+          </div>
         </div>
       </div>
 
@@ -7356,8 +7506,11 @@
           </div>
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Reference / Receipt No.</label>
-          <input type="text" id="c-tid" placeholder="e.g. QX938472 or Receipt #"
+          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            Reference / Receipt No.
+            <span id="c-tid-req-hint" class="text-rose-500 font-normal ml-0.5">*</span>
+          </label>
+          <input type="text" id="c-tid" placeholder="e.g. QX938472 or Receipt #" oninput="recalcContributionSplit()"
             class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none">
         </div>
       </div>
@@ -7486,7 +7639,6 @@
       <button type="button" onclick="openPrintLoansReport()" class="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 sm:px-4 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 shadow-2xs transition-colors">
         <i class="fas fa-print text-slate-500 dark:text-slate-400"></i> <span>Print Report</span>
       </button>
-      <button type="button" onclick="openFormLoansMigrationModal()" data-require-perm="isAdmin" class="hidden inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 dark:text-amber-200 dark:border-amber-800/60 text-xs font-semibold rounded-lg shadow-2xs transition-colors"><i class="fas fa-file-import text-xs"></i> <span>Migrate Past Loans</span></button>
       <button type="button" onclick="openPayLoanModal()" data-require-perm="loanPayment" class="hidden inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 sm:px-4 bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 text-xs font-semibold rounded-lg shadow-sm transition-colors">
         <i class="fas fa-hand-holding-dollar text-xs"></i> <span>Pay Loan</span>
       </button>
@@ -7494,6 +7646,23 @@
         <i class="fas fa-plus text-xs"></i> <span>Apply for Loan</span>
       </button>
     </div>
+  </div>
+
+  <!-- Smart Pending Repayments Verification Queue Banner (Hidden unless Pending > 0) -->
+  <div id="loans-pending-rep-banner" class="hidden rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <span class="h-7 w-7 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+        <i class="fas fa-hourglass-half text-xs"></i>
+      </span>
+      <p id="loans-pending-rep-text" class="text-xs font-semibold text-amber-900 dark:text-amber-200">
+        Pending Repayments to Verify
+      </p>
+    </div>
+    <button type="button" onclick="openPendingRepaymentsQueue()"
+      class="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 text-xs font-semibold shadow-2xs transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer">
+      <i class="fas fa-list-check text-[11px]"></i>
+      <span>Review Pending</span>
+    </button>
   </div>
 
   <!-- Loan Portfolio Table Container -->
@@ -7618,19 +7787,28 @@
     <div id="loans-pagination"></div>
   </div>
 
-  <!-- Dedicated Loan Repayments Sub-Ledger Stream -->
-  <div class="mt-8 bg-white dark:bg-[#0b1320] rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-sm overflow-hidden">
-    <div class="px-4 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-      <div>
+  <!-- Contextual Loan Repayments Sub-Ledger (Hidden by default; opened per-loan or via Pending Queue) -->
+  <div id="loan-repayments-card" class="hidden mt-8 bg-white dark:bg-[#0b1320] rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-sm overflow-hidden">
+    <div class="px-4 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="min-w-0">
         <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-          <i class="fas fa-receipt text-sky-600 dark:text-sky-400 text-xs"></i>
-          <span>Loan Repayments Sub-Ledger</span>
+          <i class="fas fa-receipt text-sky-600 dark:text-sky-400 text-xs shrink-0"></i>
+          <span id="loan-repayments-title" class="truncate">Loan Repayments Sub-Ledger</span>
         </h3>
-        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Audit log of all individual payment transactions showing principal, interest & fee breakdown.</p>
+        <p id="loan-repayments-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">Audit log of individual payment transactions showing principal, interest &amp; fee breakdown.</p>
       </div>
-      <div class="flex items-center gap-2">
-        <button type="button" onclick="loadLoanRepayments(1)" class="min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors">
-          <i class="fas fa-rotate mr-1 text-[10px]"></i> Refresh Ledger
+      <div class="flex items-center gap-2 flex-wrap shrink-0">
+        <button type="button" id="loan-repayments-print-btn" onclick="printActiveLoanLedgerStatement()"
+          class="hidden min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+          <i class="fas fa-print text-[11px] text-slate-500 dark:text-slate-400"></i> <span>Print Statement</span>
+        </button>
+        <button type="button" onclick="refreshActiveRepaymentsLedger()"
+          class="min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+          <i class="fas fa-rotate text-[10px] text-slate-500 dark:text-slate-400"></i> <span>Refresh</span>
+        </button>
+        <button type="button" onclick="closeLoanRepaymentsLedger()" aria-label="Close Repayment Ledger"
+          class="min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+          <i class="fas fa-times text-[11px]"></i> <span>Close</span>
         </button>
       </div>
     </div>
@@ -7726,16 +7904,60 @@
         </div>
       </div>
 
+      <!-- Optional M-Pesa SMS Auto-Fill Helper (100% Client-Side, Privacy-Safe) -->
+      <div id="pl-sms-helper-card" class="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 overflow-hidden transition-all">
+        <button type="button" id="pl-sms-toggle-btn" onclick="togglePayLoanSmsBox()"
+          class="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-emerald-100/40 dark:hover:bg-emerald-900/20 transition-colors">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="h-7 w-7 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 text-[10px] font-bold">
+              SMS
+            </span>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">Auto-fill from M-Pesa SMS</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
+                  Optional
+                </span>
+              </div>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                Paste confirmation SMS to fill Date, Amount, Channel &amp; Ref
+              </p>
+            </div>
+          </div>
+          <i id="pl-sms-chevron" class="fas fa-chevron-down text-[11px] text-slate-400 transition-transform duration-200"></i>
+        </button>
+
+        <div id="pl-sms-body" class="hidden px-3.5 pb-3 pt-1 space-y-2 border-t border-emerald-200/70 dark:border-emerald-800/50">
+          <textarea id="pl-sms-input" rows="3" oninput="onPayLoanSmsInput()"
+            placeholder="Paste M-Pesa SMS here (e.g. UL19X8K2M4 Confirmed. Ksh1,500.00 paid to EQUITY PAYBILL ACCOUNT...)"
+            class="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-mono text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none resize-none"></textarea>
+
+          <div id="pl-sms-status" class="hidden rounded-lg px-2.5 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-1.5"></div>
+
+          <div class="flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+            <span class="flex items-center gap-1">
+              <i class="fas fa-lock text-emerald-600 dark:text-emerald-400"></i>
+              <span>Parsed locally in browser — your M-Pesa balance is never saved.</span>
+            </span>
+            <button type="button" onclick="clearPayLoanSmsBox()" class="underline hover:text-slate-700 dark:hover:text-slate-200 shrink-0">Clear</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Dynamic Loan Selector Field (Appears when borrower is selected) -->
       <div id="pl-loan-select-wrapper" class="hidden">
         <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">
           <span>Select Loan</span>
           <span id="pl-loan-count-badge" class="text-[10px] text-sky-700 dark:text-sky-400 font-mono font-normal"></span>
         </label>
-        <select id="pl-loan-id" required
-          class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none">
-          <option value="">-- Choose Loan --</option>
-        </select>
+        <div id="select-plloan-wrapper" data-shadcn-select class="relative">
+          <input type="hidden" id="pl-loan-id" value="" />
+          <button type="button" id="pl-loan-trigger" class="shadcn-select-trigger">
+            <span class="shadcn-select-label">-- Choose Loan --</span>
+            <i class="fas fa-chevron-down"></i>
+          </button>
+          <div id="pl-loan-menu" class="shadcn-dropdown-menu hidden"></div>
+        </div>
         <div id="pl-loan-details-card" class="mt-2 p-2.5 bg-slate-50 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 rounded-lg text-xs text-slate-600 dark:text-slate-300 hidden">
           <div class="flex justify-between items-center text-[11px] mb-1">
             <span class="text-slate-500 dark:text-slate-400">Repayment Total:</span>
@@ -7765,7 +7987,7 @@
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Repayment Amount (KSh)</label>
-          <input type="number" id="pl-amount" placeholder="0.00" required
+          <input type="number" id="pl-amount" step="0.01" min="0.01" placeholder="0.00" required
             class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-medium text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none">
         </div>
       </div>
@@ -7804,7 +8026,10 @@
           </div>
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Reference / Receipt No.</label>
+          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            Reference / Receipt No.
+            <span id="pl-tid-req-hint" class="text-rose-500 font-normal ml-0.5">*</span>
+          </label>
           <input type="text" id="pl-tid" placeholder="e.g. QX938472 or Receipt #"
             class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none">
         </div>
@@ -8358,6 +8583,14 @@
           <div id="inv-withdrawal-breakdown" class="mt-2 pt-2 border-t border-amber-50 dark:border-amber-900/50 space-y-1 text-[10px]"></div>
         </div>
       </div>
+      <div id="inv-pending-receivables-banner" class="hidden px-5 py-2.5 border-b border-amber-200/80 dark:border-amber-800/60 bg-amber-50/80 dark:bg-amber-950/40 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+        <div class="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-semibold">
+          <i class="fas fa-clock text-amber-600 dark:text-amber-400"></i>
+          <span>Pending Receivables</span>
+          <span id="inv-pending-receivables-count" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-900/60 dark:text-amber-200 dark:border-amber-700/60 font-mono tabular-nums">0 pending</span>
+        </div>
+        <div id="inv-pending-receivables-amount" class="font-bold font-mono tabular-nums text-amber-900 dark:text-amber-200">—</div>
+      </div>
       <div class="overflow-y-auto flex-1 p-0">
         <table class="w-full text-left border-collapse text-xs">
           <thead class="bg-slate-50/75 dark:bg-slate-900/80 border-b border-slate-200/60 dark:border-slate-800 sticky top-0 font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px]">
@@ -8368,6 +8601,7 @@
               <th class="px-4 py-3">Description</th>
               <th class="px-4 py-3 text-right">Amount</th>
               <th class="px-4 py-3 text-right">Fee</th>
+              <th class="px-4 py-3 text-center">Payment</th>
             </tr>
           </thead>
           <tbody id="inv-ledger-body" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-slate-700 dark:text-slate-300">
@@ -9912,6 +10146,19 @@
                   Receives an archival copy of all outgoing receipts and automated monthly member statements.
                 </p>
               </div>
+
+              <div class="pt-1 space-y-1.5">
+                <label for="comm-dashboard-url" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Live Dashboard URL
+                </label>
+                <div class="relative flex items-center">
+                  <input type="url" id="comm-dashboard-url" placeholder="https://..."
+                    class="min-h-[38px] w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-lg text-xs outline-none focus:ring-2 focus:ring-slate-900/15 dark:focus:ring-slate-100/20" />
+                </div>
+                <p class="text-[10px] text-slate-500 dark:text-slate-400">
+                  Included in WhatsApp and Email monthly statements so members can open the live portal.
+                </p>
+              </div>
             </div>
 
             <div class="p-2.5 rounded-lg bg-slate-100/70 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-2">
@@ -10406,7 +10653,7 @@
 (function (window) {
   "use strict";
 
-  const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbx4NBY3rdhsCAJljxlTw3dQRGpxXTHOXUWLnaJzoscRLJWWo-uPoX4J-S75HtLFB0wRCA/exec";
+  const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbwfY_tQZh9aLTh2Qjq_zNpaRZTc7-WqMgj-KRhH91997dwdai2DpRcAO7csJQJxb7I/exec";
   const TOKEN_STORAGE_KEY = "bl_gauth_id_token";
   const USER_STORAGE_KEY = "bl_gauth_profile";
   const API_URL_KEY = "bl_api_endpoint_override";
@@ -10467,6 +10714,7 @@
           localStorage.setItem(TOKEN_STORAGE_KEY, cleanToken);
         }
       } catch (e) {}
+      this.notifyTokenUpdated(cleanToken);
     },
 
     /**
@@ -10507,12 +10755,126 @@
 
     /**
      * Checks if a valid, unexpired token exists in storage.
+     * @param {number} [bufferSec=30] Safety buffer in seconds before expiry.
      */
-    hasActiveSession: function () {
+    hasActiveSession: function (bufferSec) {
+      const buffer = (typeof bufferSec === "number" && !isNaN(bufferSec)) ? bufferSec : 30;
       const claims = this.getDecodedToken();
       if (!claims || !claims.exp) return false;
       const nowSec = Math.floor(Date.now() / 1000);
-      return claims.exp > (nowSec + 30); // 30s buffer
+      return claims.exp > (nowSec + buffer);
+    },
+
+    _refreshPromise: null,
+    _tokenUpdatedListeners: [],
+
+    /**
+     * Notifies any pending silent refresh that a fresh token has been stored.
+     */
+    notifyTokenUpdated: function (token) {
+      const listeners = this._tokenUpdatedListeners.slice();
+      for (let i = 0; i < listeners.length; i++) {
+        try {
+          listeners[i](token);
+        } catch (e) {}
+      }
+    },
+
+    /**
+     * Attempts a single-flight silent Google One Tap token renewal.
+     * Resolves true if a valid unexpired token is stored, false otherwise.
+     */
+    refreshTokenSilently: function () {
+      if (this._refreshPromise) {
+        return this._refreshPromise;
+      }
+
+      if (
+        typeof google === "undefined" ||
+        !google.accounts ||
+        !google.accounts.id ||
+        typeof google.accounts.id.prompt !== "function"
+      ) {
+        return Promise.resolve(false);
+      }
+
+      const self = this;
+      let settled = false;
+
+      const promise = new Promise(function (resolve) {
+        let timeoutId = null;
+        let pollId = null;
+
+        function onTokenUpdated() {
+          if (self.hasActiveSession(30)) {
+            finish(true);
+          }
+        }
+
+        function finish(result) {
+          if (settled) return;
+          settled = true;
+          if (timeoutId !== null) clearTimeout(timeoutId);
+          if (pollId !== null) clearInterval(pollId);
+          const idx = self._tokenUpdatedListeners.indexOf(onTokenUpdated);
+          if (idx !== -1) {
+            self._tokenUpdatedListeners.splice(idx, 1);
+          }
+          resolve(Boolean(result));
+        }
+
+        self._tokenUpdatedListeners.push(onTokenUpdated);
+
+        // 4-second safety timeout
+        timeoutId = setTimeout(function () {
+          finish(self.hasActiveSession(30));
+        }, 4000);
+
+        // Poll briefly in case storage is updated without calling notifyTokenUpdated
+        pollId = setInterval(function () {
+          if (self.hasActiveSession(30)) {
+            finish(true);
+          }
+        }, 50);
+
+        try {
+          google.accounts.id.prompt(function (notification) {
+            if (
+              notification &&
+              ((typeof notification.isNotDisplayed === "function" && notification.isNotDisplayed()) ||
+               (typeof notification.isSkippedMoment === "function" && notification.isSkippedMoment()) ||
+               (typeof notification.isDismissedMoment === "function" && notification.isDismissedMoment()))
+            ) {
+              finish(false);
+            }
+          });
+        } catch (err) {
+          finish(false);
+        }
+      });
+
+      if (!settled) {
+        this._refreshPromise = promise;
+        promise.then(function () {
+          if (self._refreshPromise === promise) {
+            self._refreshPromise = null;
+          }
+        });
+      }
+
+      return promise;
+    },
+
+    /**
+     * Clears expired session state and invokes the UI session-expired hook if registered.
+     */
+    handleAuthExpiry_: function (message) {
+      this.clearSession();
+      if (typeof window.onApiSessionExpired === "function") {
+        window.onApiSessionExpired(
+          message || "Your 1-hour Google session expired. Please sign in again."
+        );
+      }
     },
 
     /**
@@ -10522,6 +10884,16 @@
     request: async function (action, payload) {
       if (!action || typeof action !== "string") {
         throw new Error("ApiClient: action must be a valid string");
+      }
+
+      // Proactive expiry check + single-flight silent renewal before sending RPC
+      if (!this.hasActiveSession(120)) {
+        await this.refreshTokenSilently();
+        if (!this.hasActiveSession(15)) {
+          const expiredMsg = "Your 1-hour Google session expired. Please sign in again.";
+          this.handleAuthExpiry_(expiredMsg);
+          throw new Error(expiredMsg);
+        }
       }
 
       const url = this.getApiUrl();
@@ -10550,6 +10922,9 @@
         const data = await response.json();
         if (!data || data.success === false) {
           const errMsg = data && data.error ? data.error : ("Action failed: " + action);
+          if (/Authentication failed|token verification failed|expired|invalid.*token/i.test(errMsg)) {
+            this.handleAuthExpiry_("Your Google session expired. Please sign in again.");
+          }
           throw new Error(errMsg);
         }
 
@@ -10594,6 +10969,10 @@
         case "getBorrowerLoanEligibility":
         case "getEligibleGuarantors":
           payload = { borrowerId: a[0] };
+          break;
+
+        case "getMemberActiveLoans":
+          payload = { memberId: a[0] || "", memberName: a[1] || "" };
           break;
 
         case "endorseLoan":
@@ -11531,6 +11910,54 @@
       }
     );
   }
+
+  let lastApiSessionExpiredAt = 0;
+  window.onApiSessionExpired = function (message) {
+    const now = Date.now();
+    if (now - lastApiSessionExpiredAt < 3000) {
+      return;
+    }
+    lastApiSessionExpiredAt = now;
+
+    window.currentUser = null;
+    window.session = null;
+    currentSessionEmail = "";
+    currentSessionRole = "";
+    if (window.ApiClient && typeof window.ApiClient.clearSession === "function") {
+      window.ApiClient.clearSession();
+    }
+
+    if (typeof finishLoader === "function") {
+      finishLoader();
+    } else if (typeof stopAppLoader === "function") {
+      appLoaderActiveRequests = 0;
+      stopAppLoader();
+    }
+
+    const expiredMsg = message || "Your 1-hour Google session expired. Please sign in again.";
+
+    const bannerEl = document.getElementById("session-error-banner");
+    const bannerMsgEl = document.getElementById("session-error-banner-msg");
+    if (bannerMsgEl) {
+      bannerMsgEl.textContent = expiredMsg;
+    }
+    if (bannerEl) {
+      bannerEl.classList.remove("hidden");
+    }
+
+    if (typeof showSessionErrorNotification === "function") {
+      showSessionErrorNotification(expiredMsg);
+    } else if (typeof showNotification === "function") {
+      showNotification(expiredMsg, "warning", 5000);
+    }
+
+    if (typeof showPage === "function") {
+      showPage("sign-in");
+    }
+    if (typeof renderGoogleSignInButton === "function") {
+      renderGoogleSignInButton();
+    }
+  };
 
   /** Set from getSessionInfo(); used for UI gating (server still enforces). */
   window.APP_PERMS = { isMemberOnly: true };
@@ -12635,6 +13062,9 @@
 
     if (window.ApiClient) {
       window.ApiClient.setIdToken(response.credential);
+      if (typeof window.ApiClient.notifyTokenUpdated === "function") {
+        window.ApiClient.notifyTokenUpdated(response.credential);
+      }
     }
 
     refreshSessionInfo(function (info) {
@@ -12642,6 +13072,9 @@
       if (btnWrapper) btnWrapper.classList.remove("opacity-50", "pointer-events-none");
       if (info && info.success) {
         sessionAccessDenied = false;
+        const expiredBanner = document.getElementById("session-error-banner");
+        if (expiredBanner) expiredBanner.classList.add("hidden");
+        dismissSessionErrorNotification();
         resolveSessionLandingPage(info);
         if (typeof showNotification === "function") {
           showNotification("Welcome back, " + (info.displayName || "Member") + "!", "success");
@@ -12675,6 +13108,10 @@
     currentSessionRole = "";
     sessionAccessDenied = false;
     cacheClear();
+
+    const expiredBanner = document.getElementById("session-error-banner");
+    if (expiredBanner) expiredBanner.classList.add("hidden");
+    dismissSessionErrorNotification();
 
     closeSessionPopover();
     showPage("sign-in");
@@ -12718,6 +13155,13 @@
     });
   }
   window.forceRefreshCurrentView = forceRefreshCurrentView;
+
+  // 15-minute auto-refresh when tab is visible
+  setInterval(function () {
+    if (document.visibilityState === "visible" && typeof currentActivePageId !== "undefined" && currentActivePageId !== "sign-in") {
+      forceRefreshCurrentView();
+    }
+  }, 15 * 60 * 1000);
 
   function clearCacheAndRefresh() {
     closeSessionPopover();
@@ -12966,6 +13410,12 @@
 </script>
 
   <script>
+  const PF_PAGE_SIZE = 6;
+  let pfContribPage = 1;
+  let pfRepaymentPage = 1;
+  let pfAllContribs = [];
+  let pfAllRepayments = [];
+
   function escapePfHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -13333,27 +13783,14 @@
 
     renderPersonalVisualizations(data);
 
-    // Contributions List
-    const cTbody = document.getElementById("pf-contrib-tbody");
-    const contribs = data.contributions || [];
-    document.getElementById("pf-contrib-count").textContent = contribs.length + " entries";
-
-    if (contribs.length === 0) {
-      cTbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-slate-500 dark:text-slate-400">No contribution records found.</td></tr>';
-    } else {
-      cTbody.innerHTML = contribs
-        .map(function (c) {
-          return (
-            '<tr class="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">' +
-            '<td class="py-2.5 font-mono tabular-nums font-medium text-slate-600 dark:text-slate-400">' + (c.date || "—") + '</td>' +
-            '<td class="py-2.5 text-slate-600 dark:text-slate-300">' + (c.type || "Monthly Contribution") + '</td>' +
-            '<td class="py-2.5"><span class="px-2 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + (c.mode || "Cash") + '</span></td>' +
-            '<td class="py-2.5 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white">' + (c.amountFormatted || "KES 0") + '</td>' +
-            '</tr>'
-          );
-        })
-        .join("");
+    // Contributions List (Paginated: 6 per page)
+    pfAllContribs = data.contributions || [];
+    pfContribPage = 1;
+    const contribCountEl = document.getElementById("pf-contrib-count");
+    if (contribCountEl) {
+      contribCountEl.textContent = pfAllContribs.length + " entries";
     }
+    renderPfContributionsPage(1);
 
     // Loans List
     const lTbody = document.getElementById("pf-loans-tbody");
@@ -13403,13 +13840,13 @@
         .join("");
     }
 
-    // Loan Repayments List
+    // Loan Repayments List (Paginated: 6 per page)
     const repCard = document.getElementById("pf-loan-repayments-card");
-    const repTbody = document.getElementById("pf-loan-repayments-tbody");
     const repCountEl = document.getElementById("pf-loan-repayment-count");
-    const repayments = data.loanRepayments || [];
+    pfAllRepayments = data.loanRepayments || [];
+    pfRepaymentPage = 1;
     const hasLoans = Boolean(data.hasLoans || (loans && loans.length > 0));
-    const hasRepayments = repayments.length > 0;
+    const hasRepayments = pfAllRepayments.length > 0;
     const showRepaymentsSection = hasLoans || hasRepayments;
 
     if (repCard) {
@@ -13421,14 +13858,87 @@
     }
 
     if (repCountEl) {
-      repCountEl.textContent = repayments.length + (repayments.length === 1 ? " payment" : " payments");
+      repCountEl.textContent = pfAllRepayments.length + (pfAllRepayments.length === 1 ? " payment" : " payments");
     }
 
+    renderPfLoanRepaymentsPage(1);
+  }
+
+  function updatePfPaginationFooter_(footerId, infoId, prevId, nextId, total, currentPage) {
+    const footerEl = document.getElementById(footerId);
+    const infoEl = document.getElementById(infoId);
+    const prevBtn = document.getElementById(prevId);
+    const nextBtn = document.getElementById(nextId);
+
+    if (!footerEl) return;
+
+    if (total <= PF_PAGE_SIZE) {
+      footerEl.classList.add("hidden");
+      return;
+    }
+
+    const totalPages = Math.ceil(total / PF_PAGE_SIZE);
+    const startNum = (currentPage - 1) * PF_PAGE_SIZE + 1;
+    const endNum = Math.min(currentPage * PF_PAGE_SIZE, total);
+
+    footerEl.classList.remove("hidden");
+    if (infoEl) {
+      infoEl.textContent = "Showing " + startNum + "–" + endNum + " of " + total;
+    }
+    if (prevBtn) prevBtn.disabled = currentPage <= 1;
+    if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+  }
+
+  function renderPfContributionsPage(page) {
+    const cTbody = document.getElementById("pf-contrib-tbody");
+    const total = pfAllContribs.length;
+    const totalPages = Math.max(1, Math.ceil(total / PF_PAGE_SIZE));
+    pfContribPage = Math.max(1, Math.min(Number(page) || 1, totalPages));
+
+    if (cTbody) {
+      if (total === 0) {
+        cTbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-slate-500 dark:text-slate-400">No contribution records found.</td></tr>';
+      } else {
+        const startIdx = (pfContribPage - 1) * PF_PAGE_SIZE;
+        const pageItems = pfAllContribs.slice(startIdx, startIdx + PF_PAGE_SIZE);
+        cTbody.innerHTML = pageItems
+          .map(function (c) {
+            return (
+              '<tr class="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">' +
+              '<td class="py-2.5 font-mono tabular-nums font-medium text-slate-600 dark:text-slate-400">' + (c.date || "—") + '</td>' +
+              '<td class="py-2.5 text-slate-600 dark:text-slate-300">' + (c.type || "Monthly Contribution") + '</td>' +
+              '<td class="py-2.5"><span class="px-2 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + (c.mode || "Cash") + '</span></td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white">' + (c.amountFormatted || "KES 0") + '</td>' +
+              '</tr>'
+            );
+          })
+          .join("");
+      }
+    }
+
+    updatePfPaginationFooter_(
+      "pf-contrib-pagination",
+      "pf-contrib-page-info",
+      "pf-contrib-prev",
+      "pf-contrib-next",
+      total,
+      pfContribPage
+    );
+  }
+
+  function renderPfLoanRepaymentsPage(page) {
+    const repTbody = document.getElementById("pf-loan-repayments-tbody");
+    const total = pfAllRepayments.length;
+    const totalPages = Math.max(1, Math.ceil(total / PF_PAGE_SIZE));
+    pfRepaymentPage = Math.max(1, Math.min(Number(page) || 1, totalPages));
+
     if (repTbody) {
-      if (repayments.length === 0) {
+      if (total === 0) {
         repTbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500 dark:text-slate-400">No loan repayments recorded yet.</td></tr>';
       } else {
-        repTbody.innerHTML = repayments
+        const startIdx = (pfRepaymentPage - 1) * PF_PAGE_SIZE;
+        const pageItems = pfAllRepayments.slice(startIdx, startIdx + PF_PAGE_SIZE);
+        repTbody.innerHTML = pageItems
           .map(function (r) {
             const statusPill = typeof renderStatusPill === "function"
               ? renderStatusPill(r.status || "Approved")
@@ -13454,7 +13964,24 @@
           .join("");
       }
     }
+
+    updatePfPaginationFooter_(
+      "pf-loan-repayments-pagination",
+      "pf-loan-repayments-page-info",
+      "pf-loan-repayments-prev",
+      "pf-loan-repayments-next",
+      total,
+      pfRepaymentPage
+    );
   }
+
+  window.changePfContribPage = function (delta) {
+    renderPfContributionsPage(pfContribPage + (Number(delta) || 0));
+  };
+
+  window.changePfRepaymentPage = function (delta) {
+    renderPfLoanRepaymentsPage(pfRepaymentPage + (Number(delta) || 0));
+  };
 </script>
 
   <script>
@@ -13643,7 +14170,7 @@
   window.sortMembers = sortMembers;
 
   function updateMemberSortHeaders() {
-    const cols = ["name", "savings", "shares", "taken", "balance", "guaranteed", "availguar", "maxloan", "loanstatus", "accountstatus"];
+    const cols = ["name", "savings", "taken", "balance", "guaranteed", "availguar", "maxloan", "loanstatus", "accountstatus"];
     cols.forEach(function (col) {
       const th = document.getElementById("th-m-" + col);
       if (!th) return;
@@ -13670,8 +14197,6 @@
         return String(m.name || m.fullName || "");
       case "savings":
         return Number(m.savings) || 0;
-      case "shares":
-        return Number(m.sharesPercent) || 0;
       case "taken":
         return Number(m.totalLoanTaken) || 0;
       case "balance":
@@ -13783,7 +14308,9 @@
     const filtered = currentMembers.filter((m) => {
       const nameMatch = (m.name || "").toLowerCase().indexOf(searchVal) !== -1 ||
         (m.id || "").toLowerCase().indexOf(searchVal) !== -1 ||
-        (m.nationalId || "").toLowerCase().indexOf(searchVal) !== -1;
+        (m.nationalId || "").toLowerCase().indexOf(searchVal) !== -1 ||
+        (m.phone || "").toLowerCase().indexOf(searchVal) !== -1 ||
+        (m.email || "").toLowerCase().indexOf(searchVal) !== -1;
 
       if (!nameMatch) return false;
 
@@ -13909,13 +14436,42 @@
     return '<span class="badge-secondary">' + (status || "Pending") + '</span>';
   }
 
+  function syncMemberColumnDefaults() {
+    const tableId = "member-table";
+    const table = document.getElementById(tableId);
+    if (!table) return;
+    const defaultHiddenCols = ["col-m-nid", "col-m-phone", "col-m-email"];
+    try {
+      const storageKey = "bl_col_pref_" + tableId;
+      const stored = localStorage.getItem(storageKey);
+      if (stored === null) {
+        localStorage.setItem(storageKey, JSON.stringify(defaultHiddenCols));
+        return;
+      }
+      const hiddenCols = JSON.parse(stored) || [];
+      defaultHiddenCols.forEach(function (colClass) {
+        const menu = document.querySelector('[onclick*="' + tableId + '"][onclick*="' + colClass + '"]');
+        const checkIcon = menu ? menu.querySelector(".col-check i") : null;
+        if (hiddenCols.indexOf(colClass) === -1) {
+          table.classList.remove("hide-" + colClass);
+          if (checkIcon) checkIcon.classList.remove("hidden");
+        } else {
+          table.classList.add("hide-" + colClass);
+          if (checkIcon) checkIcon.classList.add("hidden");
+        }
+      });
+    } catch (e) {
+      console.warn("Could not sync default member column preferences:", e);
+    }
+  }
+
   function renderMembersTable(list) {
     const container = document.getElementById("member-table-body");
     if (!container) return;
 
     if (!list || !list.length) {
       container.innerHTML =
-        '<tr><td colspan="11" class="text-center py-8 text-slate-500 dark:text-slate-400">No members found matching your search or filter criteria.</td></tr>';
+        '<tr><td colspan="13" class="text-center py-8 text-slate-500 dark:text-slate-400">No members found matching your search or filter criteria.</td></tr>';
       return;
     }
 
@@ -13931,30 +14487,32 @@
       const gtrClass = guaranteed > 0 ? "text-purple-700 dark:text-purple-400 font-bold" : "text-slate-500 dark:text-slate-400 font-normal";
       const availClass = availGuar > 0 ? "text-emerald-700 dark:text-emerald-400 font-bold" : "text-slate-500 dark:text-slate-400 font-normal";
       const maxLoanClass = maxLoan > 0 ? "text-sky-700 dark:text-sky-400 font-bold" : "text-slate-500 dark:text-slate-400 font-normal";
-
-      const contactLine = [
-        m.phone ? '<span class="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400"><i class="fas fa-phone text-[9px] text-slate-400"></i>' + m.phone + '</span>' : '',
-        m.email ? '<span class="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400"><i class="fas fa-envelope text-[9px] text-slate-400"></i>' + m.email + '</span>' : ''
-      ].filter(Boolean).join(' • ');
+      const nidText = m.nationalId ? escapeMemberErrHtml(m.nationalId) : "—";
+      const phoneText = m.phone ? escapeMemberErrHtml(m.phone) : "—";
+      const emailText = m.email ? escapeMemberErrHtml(m.email) : "—";
 
       html +=
         '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">' +
-        '<td class="col-m-name px-4 py-3">' +
+        '<td class="col-m-name sticky left-0 z-10 bg-white dark:bg-[#0b1320] border-r border-slate-100 dark:border-slate-800/80 px-4 py-3">' +
         '<div class="flex items-center gap-3">' +
         getMemberInitialAvatar(m.name) +
-        '<div>' +
+        '<div class="min-w-0">' +
         '<div class="flex items-center">' +
-        '<span class="font-semibold text-slate-900 dark:text-white text-xs">' + (m.name || "Member") + '</span>' +
+        '<span class="font-semibold text-slate-900 dark:text-white text-xs whitespace-nowrap truncate max-w-[160px] sm:max-w-[200px]">' + escapeMemberErrHtml(m.name || "Member") + '</span>' +
         getGenderChip(m.gender) +
         '</div>' +
-        '<div class="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">' + m.id + ' • NID: ' + (m.nationalId || "-") + '</div>' +
-        (contactLine ? '<div class="text-[10px] font-mono mt-0.5 text-slate-500 dark:text-slate-400">' + contactLine + '</div>' : '') +
+        '<div class="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 whitespace-nowrap">' + escapeMemberErrHtml(m.id || "") + '</div>' +
         '</div>' +
         '</div>' +
         '</td>' +
-        '<td class="col-m-savings px-4 py-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white">' + formatMoney(m.savings) + '</td>' +
-        '<td class="col-m-shares px-3 py-3 text-center">' +
-        '<span class="badge-info font-mono tabular-nums">' + (m.sharesPercent || "0.00") + '%</span>' +
+        '<td class="col-m-nid px-3 py-3 text-left font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">' + nidText + '</td>' +
+        '<td class="col-m-phone px-3 py-3 text-left font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">' + phoneText + '</td>' +
+        '<td class="col-m-email px-3 py-3 text-left text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">' + emailText + '</td>' +
+        '<td class="col-m-savings px-4 py-3 text-right">' +
+        '<div class="font-mono tabular-nums font-semibold whitespace-nowrap text-slate-900 dark:text-white">' + formatMoney(m.savings) + '</div>' +
+        '<div class="mt-0.5 flex justify-end">' +
+        '<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-semibold bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-500/30 whitespace-nowrap">' + (m.sharesPercent || "0.00") + '%</span>' +
+        '</div>' +
         '</td>' +
         '<td class="col-m-taken px-4 py-3 text-right font-mono tabular-nums ' + takenClass + '">' + (taken > 0 ? formatMoney(taken) : '—') + '</td>' +
         '<td class="col-m-balance px-4 py-3 text-right font-mono tabular-nums ' + balClass + '">' + (bal > 0 ? formatMoney(bal) : '—') + '</td>' +
@@ -13977,6 +14535,7 @@
     container.innerHTML = html;
 
     // Reapply saved hidden column preferences if any
+    syncMemberColumnDefaults();
     if (typeof applySavedColumnPreferences === "function") {
       applySavedColumnPreferences("member-table");
     }
@@ -13988,7 +14547,7 @@
 
   function renderMembersErrorRow(msg) {
     return (
-      '<tr><td colspan="11" class="px-4 py-8">' +
+      '<tr><td colspan="13" class="px-4 py-8">' +
         '<div class="max-w-md mx-auto p-5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-500/30 text-center space-y-3">' +
           '<div class="w-10 h-10 mx-auto rounded-full bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-400 flex items-center justify-center text-sm">' +
             '<i class="fas fa-triangle-exclamation"></i>' +
@@ -14037,8 +14596,8 @@
       if (container) {
         container.innerHTML =
           typeof renderTableSkeleton === "function"
-            ? renderTableSkeleton(11, 6)
-            : '<tr><td colspan="11" class="px-6 py-6 text-center text-slate-400">Loading members...</td></tr>';
+            ? renderTableSkeleton(13, 6)
+            : '<tr><td colspan="13" class="px-6 py-6 text-center text-slate-400">Loading members...</td></tr>';
       }
     }
 
@@ -14990,30 +15549,59 @@
 
   let activeContributionBorrowerLoans = [];
 
+  function setContributionLoanSelectState_(labelText, value, menuHtml, onSelect) {
+    const wrapper = document.getElementById("select-cloan-wrapper");
+    const input = document.getElementById("c-loan-id");
+    const menu = document.getElementById("c-loan-menu");
+    const triggerLabel = wrapper ? wrapper.querySelector(".shadcn-select-label") : null;
+    if (input) input.value = value || "";
+    if (triggerLabel) triggerLabel.textContent = labelText || "-- Choose Loan --";
+    if (menu) {
+      menu.innerHTML = menuHtml || "";
+      menu.classList.add("hidden");
+      if (typeof onSelect === "function") {
+        menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (item) {
+          item.addEventListener("click", function () {
+            const val = this.getAttribute("data-value") || "";
+            const lbl = this.getAttribute("data-label") || this.innerText;
+            if (input) input.value = val;
+            if (triggerLabel) triggerLabel.textContent = lbl;
+            menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (el) {
+              el.classList.toggle("selected", el === item);
+            });
+            menu.classList.add("hidden");
+            if (wrapper) wrapper.classList.remove("open");
+            onSelect(val);
+          });
+        });
+      }
+    }
+  }
+
   function fetchActiveLoansForContributionMember(name, id) {
     const loanWrapper = document.getElementById("c-loan-select-wrapper");
-    const loanSelect = document.getElementById("c-loan-id");
+    const trigger = document.getElementById("c-loan-trigger");
     const badge = document.getElementById("c-loan-count-badge");
     const card = document.getElementById("c-loan-details-card");
     const cType = document.getElementById("c-type") ? document.getElementById("c-type").value : "Monthly Contribution";
 
-    if (!loanWrapper || !loanSelect) return;
-    if (cType !== "Loan Payment") {
+    if (!loanWrapper) return;
+    if (cType !== "Loan Payment" && cType !== "Split Payment") {
       loanWrapper.classList.add("hidden");
       return;
     }
 
-    loanSelect.innerHTML = '<option value="">Loading active loans...</option>';
-    loanSelect.disabled = true;
+    setContributionLoanSelectState_("Loading active loans...", "", "");
+    if (trigger) trigger.disabled = true;
     loanWrapper.classList.remove("hidden");
     if (badge) badge.innerText = "fetching...";
     if (card) card.classList.add("hidden");
 
     google.script.run
       .withSuccessHandler(function (res) {
-        loanSelect.disabled = false;
+        if (trigger) trigger.disabled = false;
         if (!res || !res.success || !res.loans || !res.loans.length) {
-          loanSelect.innerHTML = '<option value="">No active loans found for this member</option>';
+          setContributionLoanSelectState_("No active loans found for this member", "", "");
           if (badge) badge.innerText = "0 loans";
           activeContributionBorrowerLoans = [];
           return;
@@ -15022,21 +15610,28 @@
         activeContributionBorrowerLoans = res.loans;
         if (badge) badge.innerText = res.loans.length + (res.loans.length === 1 ? " loan" : " loans");
 
+        const itemsHtml = res.loans.map(function (l, idx) {
+          const lbl = "#" + l.loanId + " — Bal: " + formatMoney(l.balance);
+          const selCls = (res.loans.length === 1 && idx === 0) ? " selected" : "";
+          return '<div class="shadcn-dropdown-item' + selCls + '" data-value="' + escapeHtmlAttr(l.loanId) + '" data-label="' + escapeHtmlAttr(lbl) + '">' +
+            '<span class="item-text">#' + escapeHtmlAttr(l.loanId) + ' (' + escapeHtmlAttr(l.status || "Active") + ')</span>' +
+            '<span class="item-id font-mono">' + formatMoney(l.balance) + '</span>' +
+          '</div>';
+        }).join("");
+
         if (res.loans.length === 1) {
           const single = res.loans[0];
-          loanSelect.innerHTML = '<option value="' + single.loanId + '" selected>#' + single.loanId + ' (Bal: ' + formatMoney(single.balance) + ')</option>';
+          const lbl = "#" + single.loanId + " — Bal: " + formatMoney(single.balance);
+          setContributionLoanSelectState_(lbl, single.loanId, itemsHtml, updateContributionLoanDetailsCard);
           updateContributionLoanDetailsCard(single.loanId);
         } else {
-          loanSelect.innerHTML = '<option value="">-- Select from ' + res.loans.length + ' active loans --</option>' +
-            res.loans.map(function(l) {
-              return '<option value="' + l.loanId + '">#' + l.loanId + ' — Outstanding: ' + formatMoney(l.balance) + ' (' + l.status + ')</option>';
-            }).join("");
+          setContributionLoanSelectState_("-- Select from " + res.loans.length + " active loans --", "", itemsHtml, updateContributionLoanDetailsCard);
           if (card) card.classList.add("hidden");
         }
       })
-      .withFailureHandler(function (err) {
-        loanSelect.disabled = false;
-        loanSelect.innerHTML = '<option value="">Failed to load loans</option>';
+      .withFailureHandler(function () {
+        if (trigger) trigger.disabled = false;
+        setContributionLoanSelectState_("Failed to load loans", "", "");
         if (badge) badge.innerText = "error";
       })
       .getMemberActiveLoans(id, name);
@@ -15064,20 +15659,196 @@
     card.classList.remove("hidden");
   }
 
+  function parseMpesaSmsText_(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return { valid: false, reason: "empty" };
+
+    const tidMatch = text.match(/\b([A-Z0-9]{8,12})\s+Confirmed\b/i);
+    const amtMatch = text.match(/Confirmed\.?\s*(?:Ksh|KES)\s*([\d,]+(?:\.\d{1,2})?)/i);
+    const dateMatch = text.match(/\bon\s+(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/i);
+    const recipMatch = text.match(/(?:paid to|sent to)\s+(.+?)(?:\.?\s+for account|\s+on\s+\d|\.\s+New\b|$)/i);
+
+    if (!tidMatch && !amtMatch) {
+      return { valid: false, reason: "unrecognized" };
+    }
+
+    const tid = tidMatch ? tidMatch[1].toUpperCase() : "";
+    const amount = amtMatch ? parseFloat(amtMatch[1].replace(/,/g, "")) : null;
+    let isoDate = "";
+    let prettyDate = "";
+    if (dateMatch) {
+      const ddNum = parseInt(dateMatch[1], 10);
+      const mmNum = parseInt(dateMatch[2], 10);
+      const yyRaw = dateMatch[3];
+      const yyyy = yyRaw.length === 2 ? "20" + yyRaw : yyRaw;
+      if (mmNum >= 1 && mmNum <= 12 && ddNum >= 1 && ddNum <= 31) {
+        const dd = String(ddNum).padStart(2, "0");
+        const mm = String(mmNum).padStart(2, "0");
+        isoDate = yyyy + "-" + mm + "-" + dd;
+        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        prettyDate = dd + " " + (months[mmNum - 1] || mm) + " " + yyyy;
+      }
+    }
+
+    const upper = text.toUpperCase();
+    let suggestedChannel = "";
+    if (upper.indexOf("EQUITY") !== -1) suggestedChannel = "Equity Bank";
+    else if (upper.indexOf("CIC") !== -1) suggestedChannel = "CIC MMF";
+    else if (upper.indexOf("MANSA") !== -1) suggestedChannel = "Mansa X";
+
+    return {
+      valid: true,
+      tid: tid,
+      amount: (amount !== null && isFinite(amount)) ? amount : null,
+      isoDate: isoDate,
+      prettyDate: prettyDate,
+      recipient: recipMatch ? recipMatch[1].trim() : "",
+      suggestedChannel: suggestedChannel,
+    };
+  }
+
+  let contributionSmsExpanded = false;
+  function toggleContributionSmsBox(forceOpen) {
+    contributionSmsExpanded = typeof forceOpen === "boolean" ? forceOpen : !contributionSmsExpanded;
+    const body = document.getElementById("c-sms-body");
+    const chevron = document.getElementById("c-sms-chevron");
+    if (body) body.classList.toggle("hidden", !contributionSmsExpanded);
+    if (chevron) chevron.classList.toggle("rotate-180", contributionSmsExpanded);
+  }
+
+  function clearContributionSmsBox() {
+    const input = document.getElementById("c-sms-input");
+    const status = document.getElementById("c-sms-status");
+    if (input) input.value = "";
+    if (status) {
+      status.classList.add("hidden");
+      status.innerHTML = "";
+    }
+  }
+
+  function onContributionSmsInput() {
+    const input = document.getElementById("c-sms-input");
+    const statusEl = document.getElementById("c-sms-status");
+    if (!input || !statusEl) return;
+
+    const raw = input.value.trim();
+    if (!raw) {
+      statusEl.classList.add("hidden");
+      return;
+    }
+
+    const parsed = parseMpesaSmsText_(raw);
+    if (!parsed.valid) {
+      statusEl.className = "rounded-lg px-2.5 py-1.5 text-[11px] bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300";
+      statusEl.innerText = "Could not detect a valid M-Pesa confirmation SMS. Please verify or enter fields manually.";
+      statusEl.classList.remove("hidden");
+      return;
+    }
+
+    if (parsed.tid) {
+      const tidEl = document.getElementById("c-tid");
+      if (tidEl) tidEl.value = parsed.tid;
+    }
+    if (parsed.amount !== null) {
+      const amtEl = document.getElementById("c-amount");
+      if (amtEl) amtEl.value = parsed.amount.toFixed(2);
+    }
+    if (parsed.isoDate) {
+      const dateEl = document.getElementById("c-date");
+      if (dateEl) {
+        if (dateEl._flatpickr) dateEl._flatpickr.setDate(parsed.isoDate, true);
+        else dateEl.value = parsed.isoDate;
+      }
+    }
+    if (parsed.suggestedChannel && typeof setShadcnSelectValue === "function") {
+      setShadcnSelectValue("select-cmode-wrapper", parsed.suggestedChannel);
+      updateContributionTidRequiredHint();
+    }
+
+    recalcContributionSplit();
+
+    const parts = [];
+    if (parsed.tid) parts.push("Ref: " + parsed.tid);
+    if (parsed.amount !== null) parts.push("KSh " + parsed.amount.toLocaleString());
+    if (parsed.prettyDate) parts.push(parsed.prettyDate);
+    statusEl.className = "rounded-lg px-2.5 py-1.5 text-[11px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-1.5";
+    statusEl.innerHTML = "<span><strong>Extracted:</strong> " + escapeHtmlAttr(parts.join(" • ")) + "</span>" +
+      (parsed.recipient ? "<span class=\"opacity-80\">To: " + escapeHtmlAttr(parsed.recipient) + "</span>" : "");
+    statusEl.classList.remove("hidden");
+  }
+
+  function updateContributionTidRequiredHint() {
+    const mode = document.getElementById("c-mode") ? document.getElementById("c-mode").value : "";
+    const tType = document.getElementById("c-type") ? document.getElementById("c-type").value : "";
+    const hint = document.getElementById("c-tid-req-hint");
+    if (!hint) return;
+    const isCashOrOffset = mode.toLowerCase() === "cash" || mode.toLowerCase().indexOf("offset") !== -1;
+    const req = tType === "Split Payment" || !isCashOrOffset;
+    hint.classList.toggle("hidden", !req);
+  }
+
+  function recalcContributionSplit() {
+    const tType = document.getElementById("c-type") ? document.getElementById("c-type").value : "";
+    if (tType !== "Split Payment") return;
+
+    const total = parseFloat(document.getElementById("c-amount") ? document.getElementById("c-amount").value : "0") || 0;
+    const sav = parseFloat(document.getElementById("c-split-savings") ? document.getElementById("c-split-savings").value : "0") || 0;
+    const loan = parseFloat(document.getElementById("c-split-loan") ? document.getElementById("c-split-loan").value : "0") || 0;
+    const allocated = sav + loan;
+    const diff = total - allocated;
+
+    const badge = document.getElementById("c-split-balance-badge");
+    if (badge) {
+      if (total > 0 && Math.abs(diff) < 0.01 && sav > 0 && loan > 0) {
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700";
+        badge.innerText = allocated.toLocaleString() + " / " + total.toLocaleString() + " Balanced";
+      } else if (diff > 0 && allocated > 0) {
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700";
+        badge.innerText = "Remaining: KSh " + diff.toLocaleString();
+      } else if (diff < 0) {
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700";
+        badge.innerText = "Over by KSh " + Math.abs(diff).toLocaleString();
+      } else {
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300";
+        badge.innerText = "Enter split amounts";
+      }
+    }
+
+    const rawTid = (document.getElementById("c-tid") ? document.getElementById("c-tid").value : "").trim().toUpperCase() || "REF";
+    const savRefEl = document.getElementById("c-prev-sav-ref");
+    const lnRefEl = document.getElementById("c-prev-ln-ref");
+    const savAmtEl = document.getElementById("c-prev-sav-amt");
+    const lnAmtEl = document.getElementById("c-prev-ln-amt");
+    if (savRefEl) savRefEl.innerText = rawTid + "-SAV";
+    if (lnRefEl) lnRefEl.innerText = rawTid + "-LN";
+    if (savAmtEl) savAmtEl.innerText = "KSh " + sav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (lnAmtEl) lnAmtEl.innerText = "KSh " + loan.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
   function onContributionTypeChanged(newType) {
     const loanWrapper = document.getElementById("c-loan-select-wrapper");
+    const splitWrapper = document.getElementById("c-split-wrapper");
+    const amountLabel = document.getElementById("c-amount-label");
     const submitBtn = document.getElementById("c-submit-btn");
     const mName = document.getElementById("c-member") ? document.getElementById("c-member").value : "";
     const mId = document.getElementById("c-member-id") ? document.getElementById("c-member-id").value : "";
 
-    if (newType === "Loan Payment") {
-      if (submitBtn) submitBtn.innerText = "Submit Loan Payment";
+    const isLoan = newType === "Loan Payment";
+    const isSplit = newType === "Split Payment";
+
+    if (splitWrapper) splitWrapper.classList.toggle("hidden", !isSplit);
+    if (amountLabel) amountLabel.innerText = isSplit ? "Total Receipt Amount (KSh)" : "Amount (KSh)";
+    updateContributionTidRequiredHint();
+
+    if (isLoan || isSplit) {
+      if (submitBtn) submitBtn.innerText = isSplit ? "Submit Split Transaction" : "Submit Loan Payment";
       if (mName || mId) {
         fetchActiveLoansForContributionMember(mName, mId);
       } else if (loanWrapper) {
         loanWrapper.classList.remove("hidden");
-        document.getElementById("c-loan-id").innerHTML = '<option value="">-- Please select member first --</option>';
+        setContributionLoanSelectState_("-- Please select member first --", "", "");
       }
+      if (isSplit) recalcContributionSplit();
     } else {
       if (submitBtn) submitBtn.innerText = "Submit Transaction";
       if (loanWrapper) loanWrapper.classList.add("hidden");
@@ -15097,7 +15868,7 @@
     if (combobox) combobox.classList.add("hidden");
 
     const cType = document.getElementById("c-type") ? document.getElementById("c-type").value : "Monthly Contribution";
-    if (cType === "Loan Payment") {
+    if (cType === "Loan Payment" || cType === "Split Payment") {
       fetchActiveLoansForContributionMember(name, id);
     }
   }
@@ -15126,18 +15897,20 @@
 
     const loanWrapper = document.getElementById("c-loan-select-wrapper");
     if (loanWrapper) loanWrapper.classList.add("hidden");
+    const splitWrapper = document.getElementById("c-split-wrapper");
+    if (splitWrapper) splitWrapper.classList.add("hidden");
+    const amountLabel = document.getElementById("c-amount-label");
+    if (amountLabel) amountLabel.innerText = "Amount (KSh)";
+    clearContributionSmsBox();
+    toggleContributionSmsBox(false);
+    updateContributionTidRequiredHint();
     const card = document.getElementById("c-loan-details-card");
     if (card) card.classList.add("hidden");
-    const loanSelect = document.getElementById("c-loan-id");
-    if (loanSelect) {
-      loanSelect.onchange = function() {
-        updateContributionLoanDetailsCard(this.value);
-      };
-    }
+    setContributionLoanSelectState_("-- Choose Loan --", "", "");
     const submitBtn = document.getElementById("c-submit-btn");
     if (submitBtn) submitBtn.innerText = "Submit Transaction";
 
-    // Setup listener on shadcn select for transaction type (once)
+    // Setup listener on shadcn select for transaction type & deposit channel (once)
     const cTypeWrapper = document.getElementById("select-ctype-wrapper");
     if (cTypeWrapper && cTypeWrapper.dataset.ctypeBound !== "true") {
       cTypeWrapper.dataset.ctypeBound = "true";
@@ -15146,6 +15919,16 @@
         item.addEventListener("click", function() {
           const val = this.getAttribute("data-value");
           onContributionTypeChanged(val);
+        });
+      });
+    }
+    const cModeWrapper = document.getElementById("select-cmode-wrapper");
+    if (cModeWrapper && cModeWrapper.dataset.cmodeBound !== "true") {
+      cModeWrapper.dataset.cmodeBound = "true";
+      const items = cModeWrapper.querySelectorAll(".shadcn-dropdown-item");
+      items.forEach(function(item) {
+        item.addEventListener("click", function() {
+          setTimeout(updateContributionTidRequiredHint, 0);
         });
       });
     }
@@ -15158,28 +15941,150 @@
   }
 
   function closeContributionModal() {
+    clearContributionSmsBox();
     document.getElementById("contributionModal").classList.add("hidden");
+  }
+
+  function validateContributionForm_() {
+    const memberName = document.getElementById("c-member") ? document.getElementById("c-member").value.trim() : "";
+    const memberId = document.getElementById("c-member-id") ? document.getElementById("c-member-id").value.trim() : "";
+    const tType = document.getElementById("c-type") ? document.getElementById("c-type").value.trim() : "Monthly Contribution";
+    const dateVal = document.getElementById("c-date") ? document.getElementById("c-date").value.trim() : "";
+    const amountVal = parseFloat(document.getElementById("c-amount") ? document.getElementById("c-amount").value : "0");
+    const modeVal = document.getElementById("c-mode") ? document.getElementById("c-mode").value.trim() : "";
+    const tidVal = document.getElementById("c-tid") ? document.getElementById("c-tid").value.trim() : "";
+    const loanIdVal = document.getElementById("c-loan-id") ? document.getElementById("c-loan-id").value.trim() : "";
+
+    if (!memberName && !memberId) {
+      return { valid: false, focusId: "c-member-search", error: "Please select a member from the dropdown list." };
+    }
+    if (!dateVal) {
+      return { valid: false, focusId: "c-date", error: "Please enter a valid transaction date." };
+    }
+    if (!isFinite(amountVal) || amountVal <= 0) {
+      return { valid: false, focusId: "c-amount", error: "Amount must be greater than zero." };
+    }
+    if (!modeVal) {
+      return { valid: false, error: "Please select a Deposit Channel." };
+    }
+
+    const isCashOrOffset = modeVal.toLowerCase() === "cash" || modeVal.toLowerCase().indexOf("offset") !== -1;
+    if ((tType === "Split Payment" || !isCashOrOffset) && !tidVal) {
+      return { valid: false, focusId: "c-tid", error: "Reference / Receipt No. is required for " + (tType === "Split Payment" ? "Split Payment" : modeVal) + "." };
+    }
+
+    if ((tType === "Loan Payment" || tType === "Split Payment") && !loanIdVal) {
+      return { valid: false, focusId: "c-loan-id", error: "Please select the target Loan Facility." };
+    }
+
+    if (tType === "Split Payment") {
+      const savVal = parseFloat(document.getElementById("c-split-savings") ? document.getElementById("c-split-savings").value : "0");
+      const loanVal = parseFloat(document.getElementById("c-split-loan") ? document.getElementById("c-split-loan").value : "0");
+      if (!isFinite(savVal) || savVal <= 0) {
+        return { valid: false, focusId: "c-split-savings", error: "Monthly Contribution portion must be greater than zero." };
+      }
+      if (!isFinite(loanVal) || loanVal <= 0) {
+        return { valid: false, focusId: "c-split-loan", error: "Loan Repayment portion must be greater than zero." };
+      }
+      if (Math.abs((savVal + loanVal) - amountVal) >= 0.01) {
+        return {
+          valid: false,
+          focusId: "c-split-savings",
+          error: "Split amounts (KSh " + (savVal + loanVal).toLocaleString() + ") must equal Total Receipt Amount (KSh " + amountVal.toLocaleString() + ")."
+        };
+      }
+      return {
+        valid: true,
+        tType: tType,
+        payload: {
+          memberName: memberName,
+          memberId: memberId,
+          loanId: loanIdVal,
+          date: dateVal,
+          totalAmount: amountVal,
+          savingsAmount: savVal,
+          loanAmount: loanVal,
+          mode: modeVal,
+          tid: tidVal.toUpperCase(),
+        },
+      };
+    }
+
+    return {
+      valid: true,
+      tType: tType,
+      payload: {
+        memberName: memberName,
+        memberId: memberId,
+        loanId: loanIdVal,
+        date: dateVal,
+        amount: amountVal,
+        mode: modeVal,
+        tid: tidVal,
+      },
+    };
   }
 
   document.getElementById("contributionForm").addEventListener("submit", function (e) {
     e.preventDefault();
+    const check = validateContributionForm_();
+    if (!check.valid) {
+      showNotification(check.error, "warning");
+      if (check.focusId) {
+        const el = document.getElementById(check.focusId);
+        if (el && typeof el.focus === "function") el.focus();
+      }
+      return;
+    }
+
     const btn = e.submitter || document.getElementById("c-submit-btn");
+    const origLabel = btn.innerText;
     btn.disabled = true;
     btn.innerText = "Submitting...";
 
-    const tType = document.getElementById("c-type").value;
-    const isLoanPayment = tType === "Loan Payment";
+    // Privacy safeguard: always clear any pasted M-Pesa SMS text before RPC
+    clearContributionSmsBox();
 
-    if (isLoanPayment) {
+    if (check.tType === "Split Payment") {
+      google.script.run
+        .withSuccessHandler(function (res) {
+          btn.disabled = false;
+          btn.innerText = "Submit Split Transaction";
+          if (!res || !res.success) {
+            handleErr(res && res.error ? { message: res.error } : { message: "Split transaction failed." });
+            return;
+          }
+          if (typeof cacheClear === "function") {
+            cacheClear("contributions_");
+            cacheClear("loans_");
+            cacheClear("loan_repayments_");
+            cacheClear("home_analytics");
+            cacheClear("personal_financials");
+            cacheClear("members_list");
+          }
+          closeContributionModal();
+          loadContributions(1, true);
+          if (typeof loadLoans === "function") loadLoans(1, true);
+          if (typeof loadLoanRepayments === "function") loadLoanRepayments(1, true);
+          if (typeof refreshDashboard === "function") refreshDashboard(true);
+          showNotification("Split transaction recorded (" + res.savingsTid + " & " + res.loanTid + ").", "success");
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.innerText = origLabel || "Try Again";
+          handleErr(err);
+        })
+        .saveSplitTransaction(check.payload);
+    } else if (check.tType === "Loan Payment") {
       // Route through dedicated Loan Payment flow
       const payload = {
-        borrower: document.getElementById("c-member").value,
-        memberId: document.getElementById("c-member-id") ? document.getElementById("c-member-id").value : "",
-        loanId: document.getElementById("c-loan-id") ? document.getElementById("c-loan-id").value : "",
-        date: document.getElementById("c-date") ? document.getElementById("c-date").value : "",
-        amount: document.getElementById("c-amount").value,
-        mode: document.getElementById("c-mode").value,
-        tid: document.getElementById("c-tid").value,
+        borrower: check.payload.memberName,
+        memberId: check.payload.memberId,
+        loanId: check.payload.loanId,
+        date: check.payload.date,
+        amount: check.payload.amount,
+        mode: check.payload.mode,
+        tid: check.payload.tid,
       };
 
       google.script.run
@@ -15213,13 +16118,13 @@
     } else {
       // Route through standard Contribution flow
       const payload = {
-        date: document.getElementById("c-date").value,
-        amount: document.getElementById("c-amount").value,
-        memberName: document.getElementById("c-member").value,
-        memberId: document.getElementById("c-member-id") ? document.getElementById("c-member-id").value : "",
-        mode: document.getElementById("c-mode").value,
-        tid: document.getElementById("c-tid").value,
-        type: tType,
+        date: check.payload.date,
+        amount: check.payload.amount,
+        memberName: check.payload.memberName,
+        memberId: check.payload.memberId,
+        mode: check.payload.mode,
+        tid: check.payload.tid,
+        type: check.tType,
       };
 
       google.script.run
@@ -15265,6 +16170,37 @@
   let loanSortDirection = null; // 'asc' | 'desc' | null
   let loanPreset = "all";
   let loadedPaymentChannels = ["Equity Bank", "CIC MMF", "Cash", "Mansa X", "M-Pesa"];
+  let repaymentsLedgerMode = "closed"; // 'closed' | 'loan' | 'pending'
+  let activeLedgerLoanId = "";
+  let activeLedgerBorrower = "";
+
+  function escapeLoanHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function updatePendingRepaymentsBanner(repayments) {
+    const banner = document.getElementById("loans-pending-rep-banner");
+    const textEl = document.getElementById("loans-pending-rep-text");
+    if (!banner) return;
+    const list = Array.isArray(repayments) ? repayments : [];
+    const pendingCount = list.filter(function (r) {
+      return String(r.status || "").toLowerCase().trim() === "pending";
+    }).length;
+    if (pendingCount > 0) {
+      if (textEl) {
+        textEl.textContent =
+          "\u23F3 " + pendingCount + " Pending Repayment" + (pendingCount === 1 ? "" : "s") + " to Verify";
+      }
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
 
   function renderRepaymentStatusBadge(status) {
     if (typeof renderStatusPill === "function") {
@@ -15391,11 +16327,19 @@
     const body = document.getElementById("loan-repayments-body");
     if (!body) return;
     if (!repayments || !repayments.length) {
+      let emptyMsg = "No loan repayments recorded yet.";
+      if (loadedRepayments.length > 0) {
+        emptyMsg = repaymentsLedgerMode === "pending"
+          ? "All pending repayments have been verified."
+          : "No loan repayments match your search or filter criteria.";
+      } else if (repaymentsLedgerMode === "loan" && activeLedgerLoanId) {
+        emptyMsg = "No repayments recorded yet for Loan #" + escapeLoanHtml(activeLedgerLoanId) + ".";
+      } else if (repaymentsLedgerMode === "pending") {
+        emptyMsg = "No pending repayments awaiting verification.";
+      }
       body.innerHTML =
         '<tr><td colspan="12" class="px-4 py-6 text-center text-xs text-slate-400">' +
-        (loadedRepayments.length > 0
-          ? "No loan repayments match your search or filter criteria."
-          : "No loan repayments recorded yet.") +
+        emptyMsg +
         "</td></tr>";
       return;
     }
@@ -15405,15 +16349,15 @@
       const remClass = remBal > 0 ? "text-slate-700 dark:text-slate-300" : "text-slate-500 dark:text-slate-400";
       return (
         '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">' +
-        '<td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">' + (r.date || "—") + '</td>' +
-        '<td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono">' + (r.paymentId || "—") + '</td>' +
-        '<td class="px-4 py-2.5 text-xs font-mono font-semibold text-slate-700 dark:text-slate-300">#' + (r.loanId || "—") + '</td>' +
-        '<td class="px-4 py-2.5 text-xs font-medium text-slate-900 dark:text-white">' + (r.borrower || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">' + escapeLoanHtml(r.date || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono">' + escapeLoanHtml(r.paymentId || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-xs font-mono font-semibold text-slate-700 dark:text-slate-300">#' + escapeLoanHtml(r.loanId || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-xs font-medium text-slate-900 dark:text-white">' + escapeLoanHtml(r.borrower || "—") + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-white">' + formatMoney(r.totalPaid) + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400 font-medium">' + formatMoney(r.principalPaid) + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs text-sky-700 dark:text-sky-400 font-medium">' + formatMoney(r.interestPaid) + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs text-amber-700 dark:text-amber-400 font-medium">' + formatMoney(r.feePaid) + '</td>' +
-        '<td class="px-4 py-2.5 text-center text-xs text-slate-600 dark:text-slate-300">' + (r.mode || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-center text-xs text-slate-600 dark:text-slate-300">' + escapeLoanHtml(r.mode || "—") + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs ' + remClass + '">' + formatMoney(remBal) + '</td>' +
         '<td class="px-4 py-2.5 text-center">' + renderRepaymentStatusBadge(r.status) + '</td>' +
         '<td class="px-4 py-2.5 text-center">' + renderTreasurerRepaymentActions(r) + '</td>' +
@@ -15429,8 +16373,13 @@
     const q = (searchEl ? searchEl.value : "").toLowerCase().trim();
     const statusFilter = (statusEl ? statusEl.value : "all").toLowerCase().trim();
     const channelFilter = (channelEl ? channelEl.value : "all").toLowerCase().trim();
+    const scopedLoanId = repaymentsLedgerMode === "loan" ? activeLedgerLoanId.toLowerCase().trim() : "";
 
     filteredRepayments = (loadedRepayments || []).filter(function (r) {
+      if (scopedLoanId) {
+        const rLoanId = String(r.loanId || "").trim().toLowerCase();
+        if (rLoanId !== scopedLoanId) return false;
+      }
       if (q) {
         const hay = [r.paymentId, r.loanId, r.borrower, r.memberId, r.tid, r.mode, r.date].join(" ").toLowerCase();
         if (hay.indexOf(q) === -1) return false;
@@ -15488,16 +16437,49 @@
     filterRepaymentsTable(repPage);
   }
 
-  function loadLoanRepayments(page, forceRefresh) {
+  function checkPendingRepaymentsBanner(forceRefresh) {
+    const checkKey = "loan_repayments_pending_check_p1_l50";
+    const entry = (!forceRefresh && typeof cacheGetEntry === "function") ? cacheGetEntry(checkKey) : null;
+    const cached = entry ? entry.data : null;
+    const isFresh = Boolean(entry && entry.timestamp && (Date.now() - Number(entry.timestamp) < 60000));
+    if (cached) {
+      updatePendingRepaymentsBanner(cached.repayments || []);
+      if (isFresh) return;
+    }
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.success) return;
+        if (typeof cacheSet === "function") cacheSet(checkKey, res, 5 * 60 * 1000);
+        updatePendingRepaymentsBanner(res.repayments || []);
+      })
+      .getLoanRepaymentsData("", 1, 50);
+  }
+
+  function loadLoanRepayments(page, forceRefresh, loanIdOverride) {
     repPage = Number(page) > 0 ? Number(page) : 1;
+    const hasExplicitLoan = typeof loanIdOverride === "string";
+    const targetLoanId = hasExplicitLoan
+      ? loanIdOverride.trim()
+      : (repaymentsLedgerMode === "loan" ? activeLedgerLoanId.trim() : "");
+
+    // Lightweight background check on initial Loans tab load when sub-ledger is closed
+    if (repaymentsLedgerMode === "closed" && !hasExplicitLoan) {
+      checkPendingRepaymentsBanner(Boolean(forceRefresh));
+      return;
+    }
+
     const body = document.getElementById("loan-repayments-body");
-    const cacheKey = "loan_repayments_p" + repPage + "_l2000";
+    const fetchLimit = targetLoanId ? 500 : 2000;
+    const cacheKey = targetLoanId
+      ? ("loan_repayments_loan_" + targetLoanId)
+      : ("loan_repayments_p" + repPage + "_l2000");
     const entry = (!forceRefresh && typeof cacheGetEntry === "function") ? cacheGetEntry(cacheKey) : null;
     const cached = entry ? entry.data : null;
     const hasCached = Boolean(cached);
     const isFresh = Boolean(entry && entry.timestamp && (Date.now() - Number(entry.timestamp) < 60000));
 
     if (hasCached) {
+      if (!targetLoanId) updatePendingRepaymentsBanner(cached.repayments || []);
       applyLoanRepaymentsData(cached);
       if (isFresh) return;
     } else if (body) {
@@ -15513,7 +16495,7 @@
           if (!hasCached) {
             loadedRepayments = [];
             filteredRepayments = [];
-            if (body) body.innerHTML = '<tr><td colspan="12" class="px-4 py-4 text-center text-xs text-amber-600">Failed to load sub-ledger: ' + (res && res.error ? res.error : "") + '</td></tr>';
+            if (body) body.innerHTML = '<tr><td colspan="12" class="px-4 py-4 text-center text-xs text-amber-600">Failed to load sub-ledger: ' + escapeLoanHtml(res && res.error ? res.error : "") + '</td></tr>';
             if (typeof renderTablePagination === "function") {
               renderTablePagination("repayments-pagination", {
                 currentPage: 1,
@@ -15529,15 +16511,109 @@
           return;
         }
         if (typeof cacheSet === "function") cacheSet(cacheKey, res, 5 * 60 * 1000);
+        if (!targetLoanId) {
+          updatePendingRepaymentsBanner(res.repayments || []);
+        } else if (forceRefresh) {
+          checkPendingRepaymentsBanner(true);
+        }
         applyLoanRepaymentsData(res);
       })
       .withFailureHandler(function (err) {
         if (!hasCached && body) {
-          body.innerHTML = '<tr><td colspan="12" class="px-4 py-4 text-center text-xs text-rose-600">Error loading sub-ledger: ' + (err && err.message ? err.message : err) + '</td></tr>';
+          body.innerHTML = '<tr><td colspan="12" class="px-4 py-4 text-center text-xs text-rose-600">Error loading sub-ledger: ' + escapeLoanHtml(err && err.message ? err.message : err) + '</td></tr>';
         }
       })
-      .getLoanRepaymentsData("", 1, 2000);
+      .getLoanRepaymentsData(targetLoanId, 1, fetchLimit);
   }
+
+  function openLoanIndividualLedger(loanId, borrowerName) {
+    const cleanId = String(loanId || "").trim();
+    if (!cleanId) return;
+    repaymentsLedgerMode = "loan";
+    activeLedgerLoanId = cleanId;
+    activeLedgerBorrower = String(borrowerName || "").trim();
+
+    const card = document.getElementById("loan-repayments-card");
+    const titleEl = document.getElementById("loan-repayments-title");
+    const subEl = document.getElementById("loan-repayments-subtitle");
+    const printBtn = document.getElementById("loan-repayments-print-btn");
+    const searchEl = document.getElementById("rep-search-input");
+    const statusEl = document.getElementById("rep-status-filter");
+    const channelEl = document.getElementById("rep-channel-filter");
+
+    if (titleEl) titleEl.textContent = "Repayment Ledger \u2014 #" + cleanId;
+    if (subEl) {
+      subEl.textContent =
+        (activeLedgerBorrower ? activeLedgerBorrower + " \u00B7 " : "") +
+        "Individual payment transactions showing principal, interest & fee breakdown.";
+    }
+    if (printBtn) printBtn.classList.remove("hidden");
+    if (searchEl) searchEl.value = "";
+    if (statusEl) statusEl.value = "all";
+    if (channelEl) channelEl.value = "all";
+    if (card) {
+      card.classList.remove("hidden");
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    loadLoanRepayments(1, false, cleanId);
+  }
+  window.openLoanIndividualLedger = openLoanIndividualLedger;
+
+  function openPendingRepaymentsQueue() {
+    repaymentsLedgerMode = "pending";
+    activeLedgerLoanId = "";
+    activeLedgerBorrower = "";
+
+    const card = document.getElementById("loan-repayments-card");
+    const titleEl = document.getElementById("loan-repayments-title");
+    const subEl = document.getElementById("loan-repayments-subtitle");
+    const printBtn = document.getElementById("loan-repayments-print-btn");
+    const searchEl = document.getElementById("rep-search-input");
+    const statusEl = document.getElementById("rep-status-filter");
+    const channelEl = document.getElementById("rep-channel-filter");
+
+    if (titleEl) titleEl.textContent = "Pending Repayments Queue";
+    if (subEl) {
+      subEl.textContent = "Unverified member repayments awaiting Treasurer approval across all loans.";
+    }
+    if (printBtn) printBtn.classList.add("hidden");
+    if (searchEl) searchEl.value = "";
+    if (statusEl) statusEl.value = "pending";
+    if (channelEl) channelEl.value = "all";
+    if (card) {
+      card.classList.remove("hidden");
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    loadLoanRepayments(1, false, "");
+  }
+  window.openPendingRepaymentsQueue = openPendingRepaymentsQueue;
+
+  function closeLoanRepaymentsLedger() {
+    repaymentsLedgerMode = "closed";
+    activeLedgerLoanId = "";
+    activeLedgerBorrower = "";
+    const card = document.getElementById("loan-repayments-card");
+    if (card) card.classList.add("hidden");
+  }
+  window.closeLoanRepaymentsLedger = closeLoanRepaymentsLedger;
+
+  function refreshActiveRepaymentsLedger() {
+    if (repaymentsLedgerMode === "loan" && activeLedgerLoanId) {
+      loadLoanRepayments(1, true, activeLedgerLoanId);
+    } else {
+      loadLoanRepayments(1, true, "");
+    }
+  }
+  window.refreshActiveRepaymentsLedger = refreshActiveRepaymentsLedger;
+
+  function printActiveLoanLedgerStatement() {
+    if (activeLedgerLoanId && typeof openPrintLoanStatement === "function") {
+      openPrintLoanStatement(activeLedgerLoanId);
+    }
+  }
+  window.printActiveLoanLedgerStatement = printActiveLoanLedgerStatement;
 
   function changeRepPage(direction) {
     setRepaymentsPage(repPage + (Number(direction) || 0));
@@ -15611,10 +16687,19 @@
         const isReviewedByMe = Boolean(curEmail && reviewerEmail && (reviewerEmail === curEmail || reviewerEmail.indexOf(curEmail) !== -1));
 
         const printBtnHtml =
-          '<button type="button" onclick="openPrintLoanStatement(\'' +
+          '<button type="button" onclick="event.stopPropagation(); openPrintLoanStatement(\'' +
           escapeHtmlAttr(loan.id) +
           '\')" class="min-w-[32px] min-h-[32px] p-1.5 text-xs rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors inline-flex items-center justify-center shrink-0" title="Print Loan Statement & Amortization Schedule">' +
           '<i class="fas fa-print"></i>' +
+          '</button>';
+
+        const ledgerBtnHtml =
+          '<button type="button" onclick="event.stopPropagation(); openLoanIndividualLedger(\'' +
+          escapeHtmlAttr(loan.id) +
+          '\', \'' +
+          escapeHtmlAttr(loan.borrower) +
+          '\')" class="min-h-[32px] px-2 py-1 text-xs rounded-lg font-medium text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 transition-colors inline-flex items-center gap-1 shrink-0" title="View Repayment Ledger">' +
+          '<i class="fas fa-receipt text-[10px]"></i> <span>Ledger</span>' +
           '</button>';
 
         let actionsHtml = "";
@@ -15622,20 +16707,21 @@
           if (canReview) {
             actionsHtml =
               '<div class="flex items-center justify-center gap-1.5">' +
-              '<button type="button" onclick="openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'review\')" ' +
+              '<button type="button" onclick="event.stopPropagation(); openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'review\')" ' +
               'class="min-h-[32px] px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shadow-xs transition-colors inline-flex items-center gap-1" ' +
               'title="Review & Endorse Application">' +
               '<i class="fas fa-clipboard-check text-[10px]"></i> <span>Review</span>' +
               '</button>' +
-              '<button type="button" onclick="openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'reject\')" ' +
+              '<button type="button" onclick="event.stopPropagation(); openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'reject\')" ' +
               'class="min-h-[32px] px-2 py-1 text-xs rounded-lg font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors inline-flex items-center gap-1" ' +
               'title="Reject Application">' +
               '<i class="fas fa-xmark text-[10px]"></i> <span>Reject</span>' +
               '</button>' +
+              ledgerBtnHtml +
               printBtnHtml +
               '</div>';
           } else {
-            actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + printBtnHtml + '</div>';
+            actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + ledgerBtnHtml + printBtnHtml + '</div>';
           }
         } else if (isReviewed) {
           if (isReviewedByMe) {
@@ -15644,56 +16730,62 @@
               '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60" title="You reviewed this application. Dual-officer policy requires Treasurer authorization.">' +
               '<i class="fas fa-user-clock text-[10px]"></i> <span>Awaiting Treasurer Sign-off</span>' +
               '</span>' +
+              ledgerBtnHtml +
               printBtnHtml +
               '</div>';
           } else if (canDisburse) {
             actionsHtml =
               '<div class="flex items-center justify-center gap-1.5">' +
-              '<button type="button" onclick="openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'authorize\')" ' +
+              '<button type="button" onclick="event.stopPropagation(); openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'authorize\')" ' +
               'class="min-h-[32px] px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shadow-xs transition-colors inline-flex items-center gap-1" ' +
               'title="Authorize Disbursement">' +
               '<i class="fas fa-check-double text-[10px]"></i> <span>Authorize</span>' +
               '</button>' +
-              '<button type="button" onclick="openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'reject\')" ' +
+              '<button type="button" onclick="event.stopPropagation(); openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'reject\')" ' +
               'class="min-h-[32px] px-2 py-1 text-xs rounded-lg font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors inline-flex items-center gap-1" ' +
               'title="Reject Application">' +
               '<i class="fas fa-xmark text-[10px]"></i> <span>Reject</span>' +
               '</button>' +
+              ledgerBtnHtml +
               printBtnHtml +
               '</div>';
           } else {
-            actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + printBtnHtml + '</div>';
+            actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + ledgerBtnHtml + printBtnHtml + '</div>';
           }
         } else {
-          actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + printBtnHtml + '</div>';
+          actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + ledgerBtnHtml + printBtnHtml + '</div>';
         }
 
         return (
-          '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">' +
+          '<tr class="cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors" onclick="openLoanIndividualLedger(\'' +
+          escapeHtmlAttr(loan.id) +
+          '\', \'' +
+          escapeHtmlAttr(loan.borrower) +
+          '\')" title="Click to view individual repayment ledger">' +
           '<td class="col-l-id px-4 py-3 text-xs font-mono text-slate-500 dark:text-slate-400">#' +
-          loan.id +
+          escapeLoanHtml(loan.id) +
           "</td>" +
           '<td class="col-l-borrower px-4 py-3 font-semibold text-xs text-slate-900 dark:text-white">' +
-          loan.borrower +
+          escapeLoanHtml(loan.borrower) +
           "</td>" +
           '<td class="col-l-reqdate px-4 py-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">' +
-          (loan.date || "—") +
+          escapeLoanHtml(loan.date || "—") +
           "</td>" +
           '<td class="col-l-appdate px-4 py-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">' +
-          (loan.approveddate || "—") +
+          escapeLoanHtml(loan.approveddate || "—") +
           "</td>" +
           '<td class="col-l-requested px-4 py-3 text-right font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300">' +
           formatMoney(loan.requested) +
           "</td>" +
           '<td class="col-l-repayment px-4 py-3 text-right font-mono tabular-nums text-xs text-slate-700 dark:text-slate-200" title="' +
-          repaymentTooltip +
+          escapeHtmlAttr(repaymentTooltip) +
           '">' +
           formatMoney(repaymentAmount) +
           "</td>" +
           '<td class="col-l-paid px-4 py-3 text-right font-mono tabular-nums text-xs text-slate-900 dark:text-white">' +
           formatMoney(loan.paid) +
           "</td>" +
-          '<td class="col-l-breakdown px-4 py-3 text-right text-xs" title="' + breakdownTooltip + '">' +
+          '<td class="col-l-breakdown px-4 py-3 text-right text-xs" title="' + escapeHtmlAttr(breakdownTooltip) + '">' +
           breakdownHtml +
           "</td>" +
           '<td class="col-l-balance px-4 py-3 text-right font-mono tabular-nums text-xs ' + balClass + '">' +
@@ -17038,24 +18130,53 @@
 
   let activeBorrowerLoans = [];
 
+  function setPayLoanSelectState_(labelText, value, menuHtml, onSelect) {
+    const wrapper = document.getElementById("select-plloan-wrapper");
+    const input = document.getElementById("pl-loan-id");
+    const menu = document.getElementById("pl-loan-menu");
+    const triggerLabel = wrapper ? wrapper.querySelector(".shadcn-select-label") : null;
+    if (input) input.value = value || "";
+    if (triggerLabel) triggerLabel.textContent = labelText || "-- Choose Loan --";
+    if (menu) {
+      menu.innerHTML = menuHtml || "";
+      menu.classList.add("hidden");
+      if (typeof onSelect === "function") {
+        menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (item) {
+          item.addEventListener("click", function () {
+            const val = this.getAttribute("data-value") || "";
+            const lbl = this.getAttribute("data-label") || this.innerText;
+            if (input) input.value = val;
+            if (triggerLabel) triggerLabel.textContent = lbl;
+            menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (el) {
+              el.classList.toggle("selected", el === item);
+            });
+            menu.classList.add("hidden");
+            if (wrapper) wrapper.classList.remove("open");
+            onSelect(val);
+          });
+        });
+      }
+    }
+  }
+
   function fetchActiveLoansForBorrower(name, id) {
     const loanWrapper = document.getElementById("pl-loan-select-wrapper");
-    const loanSelect = document.getElementById("pl-loan-id");
+    const trigger = document.getElementById("pl-loan-trigger");
     const badge = document.getElementById("pl-loan-count-badge");
     const card = document.getElementById("pl-loan-details-card");
-    if (!loanWrapper || !loanSelect) return;
+    if (!loanWrapper) return;
 
-    loanSelect.innerHTML = '<option value="">Loading active loans...</option>';
-    loanSelect.disabled = true;
+    setPayLoanSelectState_("Loading active loans...", "", "");
+    if (trigger) trigger.disabled = true;
     loanWrapper.classList.remove("hidden");
     if (badge) badge.innerText = "fetching...";
     if (card) card.classList.add("hidden");
 
     google.script.run
       .withSuccessHandler(function (res) {
-        loanSelect.disabled = false;
+        if (trigger) trigger.disabled = false;
         if (!res || !res.success || !res.loans || !res.loans.length) {
-          loanSelect.innerHTML = '<option value="">No active loans found for this member</option>';
+          setPayLoanSelectState_("No active loans found for this member", "", "");
           if (badge) badge.innerText = "0 loans";
           activeBorrowerLoans = [];
           return;
@@ -17064,23 +18185,30 @@
         activeBorrowerLoans = res.loans;
         if (badge) badge.innerText = res.loans.length + (res.loans.length === 1 ? " loan" : " loans");
 
+        const itemsHtml = res.loans.map(function (l, idx) {
+          const lbl = "#" + l.loanId + " — Bal: " + formatMoney(l.balance);
+          const selCls = (res.loans.length === 1 && idx === 0) ? " selected" : "";
+          return '<div class="shadcn-dropdown-item' + selCls + '" data-value="' + escapeHtmlAttr(l.loanId) + '" data-label="' + escapeHtmlAttr(lbl) + '">' +
+            '<span class="item-text">#' + escapeHtmlAttr(l.loanId) + ' (' + escapeHtmlAttr(l.status || "Active") + ')</span>' +
+            '<span class="item-id font-mono">' + formatMoney(l.balance) + '</span>' +
+          '</div>';
+        }).join("");
+
         if (res.loans.length === 1) {
           // Exactly 1 loan: Auto-select by default
           const single = res.loans[0];
-          loanSelect.innerHTML = '<option value="' + single.loanId + '" selected>#' + single.loanId + ' (Bal: ' + formatMoney(single.balance) + ')</option>';
+          const lbl = "#" + single.loanId + " — Bal: " + formatMoney(single.balance);
+          setPayLoanSelectState_(lbl, single.loanId, itemsHtml, updateLoanDetailsCard);
           updateLoanDetailsCard(single.loanId);
         } else {
           // More than 1 loan: Let the user select
-          loanSelect.innerHTML = '<option value="">-- Select from ' + res.loans.length + ' active loans --</option>' +
-            res.loans.map(function(l) {
-              return '<option value="' + l.loanId + '">#' + l.loanId + ' — Outstanding: ' + formatMoney(l.balance) + ' (' + l.status + ')</option>';
-            }).join("");
+          setPayLoanSelectState_("-- Select from " + res.loans.length + " active loans --", "", itemsHtml, updateLoanDetailsCard);
           if (card) card.classList.add("hidden");
         }
       })
-      .withFailureHandler(function (err) {
-        loanSelect.disabled = false;
-        loanSelect.innerHTML = '<option value="">Failed to load loans</option>';
+      .withFailureHandler(function () {
+        if (trigger) trigger.disabled = false;
+        setPayLoanSelectState_("Failed to load loans", "", "");
         if (badge) badge.innerText = "error";
       })
       .getMemberActiveLoans(id, name);
@@ -17126,6 +18254,123 @@
     return String(str || "").replace(/'/g, "\\'").replace(/"/g, '&quot;');
   }
 
+  let payLoanSmsExpanded = false;
+  function togglePayLoanSmsBox(forceOpen) {
+    payLoanSmsExpanded = typeof forceOpen === "boolean" ? forceOpen : !payLoanSmsExpanded;
+    const body = document.getElementById("pl-sms-body");
+    const chevron = document.getElementById("pl-sms-chevron");
+    if (body) body.classList.toggle("hidden", !payLoanSmsExpanded);
+    if (chevron) chevron.classList.toggle("rotate-180", payLoanSmsExpanded);
+  }
+
+  function clearPayLoanSmsBox() {
+    const input = document.getElementById("pl-sms-input");
+    const status = document.getElementById("pl-sms-status");
+    if (input) input.value = "";
+    if (status) {
+      status.classList.add("hidden");
+      status.innerHTML = "";
+    }
+  }
+
+  function updatePayLoanTidRequiredHint() {
+    const mode = document.getElementById("pl-mode") ? document.getElementById("pl-mode").value : "";
+    const hint = document.getElementById("pl-tid-req-hint");
+    if (!hint) return;
+    const isCashOrOffset = mode.toLowerCase() === "cash" || mode.toLowerCase().indexOf("offset") !== -1;
+    hint.classList.toggle("hidden", isCashOrOffset);
+  }
+
+  function onPayLoanSmsInput() {
+    const input = document.getElementById("pl-sms-input");
+    const statusEl = document.getElementById("pl-sms-status");
+    if (!input || !statusEl) return;
+
+    const raw = input.value.trim();
+    if (!raw) {
+      statusEl.classList.add("hidden");
+      return;
+    }
+
+    const parsed = typeof parseMpesaSmsText_ === "function" ? parseMpesaSmsText_(raw) : { valid: false };
+    if (!parsed.valid) {
+      statusEl.className = "rounded-lg px-2.5 py-1.5 text-[11px] bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300";
+      statusEl.innerText = "Could not detect a valid M-Pesa confirmation SMS. Please verify or enter fields manually.";
+      statusEl.classList.remove("hidden");
+      return;
+    }
+
+    if (parsed.tid) {
+      const tidEl = document.getElementById("pl-tid");
+      if (tidEl) tidEl.value = parsed.tid;
+    }
+    if (parsed.amount !== null) {
+      const amtEl = document.getElementById("pl-amount");
+      if (amtEl) amtEl.value = parsed.amount.toFixed(2);
+    }
+    if (parsed.isoDate) {
+      const dateEl = document.getElementById("pl-date");
+      if (dateEl) {
+        if (dateEl._flatpickr) dateEl._flatpickr.setDate(parsed.isoDate, true);
+        else dateEl.value = parsed.isoDate;
+      }
+    }
+    if (parsed.suggestedChannel && typeof setShadcnSelectValue === "function") {
+      setShadcnSelectValue("select-plmode-wrapper", parsed.suggestedChannel);
+      updatePayLoanTidRequiredHint();
+    }
+
+    const parts = [];
+    if (parsed.tid) parts.push("Ref: " + parsed.tid);
+    if (parsed.amount !== null) parts.push("KSh " + parsed.amount.toLocaleString());
+    if (parsed.prettyDate) parts.push(parsed.prettyDate);
+    statusEl.className = "rounded-lg px-2.5 py-1.5 text-[11px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-1.5";
+    statusEl.innerText = "Extracted: " + parts.join(" • ") + (parsed.recipient ? " (To: " + parsed.recipient + ")" : "");
+    statusEl.classList.remove("hidden");
+  }
+
+  function validatePayLoanForm_() {
+    const borrower = document.getElementById("pl-member") ? document.getElementById("pl-member").value.trim() : "";
+    const memberId = document.getElementById("pl-member-id") ? document.getElementById("pl-member-id").value.trim() : "";
+    const loanId = document.getElementById("pl-loan-id") ? document.getElementById("pl-loan-id").value.trim() : "";
+    const dateVal = document.getElementById("pl-date") ? document.getElementById("pl-date").value.trim() : "";
+    const amountVal = parseFloat(document.getElementById("pl-amount") ? document.getElementById("pl-amount").value : "0");
+    const modeVal = document.getElementById("pl-mode") ? document.getElementById("pl-mode").value.trim() : "";
+    const tidVal = document.getElementById("pl-tid") ? document.getElementById("pl-tid").value.trim() : "";
+
+    if (!borrower && !memberId) {
+      return { valid: false, focusId: "pl-member-search", error: "Please select a borrower from the dropdown list." };
+    }
+    if (!loanId) {
+      return { valid: false, focusId: "pl-loan-id", error: "Please select the target Loan Facility." };
+    }
+    if (!dateVal) {
+      return { valid: false, focusId: "pl-date", error: "Please enter a valid transaction date." };
+    }
+    if (!isFinite(amountVal) || amountVal <= 0) {
+      return { valid: false, focusId: "pl-amount", error: "Repayment amount must be greater than zero." };
+    }
+    if (!modeVal) {
+      return { valid: false, error: "Please select a Deposit Channel." };
+    }
+    const isCashOrOffset = modeVal.toLowerCase() === "cash" || modeVal.toLowerCase().indexOf("offset") !== -1;
+    if (!isCashOrOffset && !tidVal) {
+      return { valid: false, focusId: "pl-tid", error: "Reference / Receipt No. is required for " + modeVal + "." };
+    }
+    return {
+      valid: true,
+      payload: {
+        borrower: borrower,
+        memberId: memberId,
+        loanId: loanId,
+        date: dateVal,
+        amount: amountVal,
+        mode: modeVal,
+        tid: tidVal,
+      },
+    };
+  }
+
   function openPayLoanModal() {
     if (!window.APP_PERMS || !window.APP_PERMS.loanPayment) {
       showNotification("You do not have permission to record loan payments.", "warning");
@@ -17143,14 +18388,11 @@
     if (hiddenMid) hiddenMid.value = "";
     if (loanWrapper) loanWrapper.classList.add("hidden");
     if (card) card.classList.add("hidden");
-    if (loanSelect) {
-      loanSelect.innerHTML = '<option value="">-- Choose Loan --</option>';
-      loanSelect.onchange = function() {
-        updateLoanDetailsCard(this.value);
-      };
-    }
+    setPayLoanSelectState_("-- Choose Loan --", "", "");
     activeBorrowerLoans = [];
     document.getElementById("payLoanForm").reset();
+    clearPayLoanSmsBox();
+    togglePayLoanSmsBox(false);
 
     const plDatePicker = document.getElementById("pl-date") ? document.getElementById("pl-date")._flatpickr : null;
     if (plDatePicker) plDatePicker.setDate(new Date());
@@ -17158,6 +18400,18 @@
     const plTidInput = document.getElementById("pl-tid");
     if (plTidInput) plTidInput.value = "";
     setShadcnSelectValue("select-plmode-wrapper", "Equity Bank");
+    updatePayLoanTidRequiredHint();
+
+    const plModeWrapper = document.getElementById("select-plmode-wrapper");
+    if (plModeWrapper && plModeWrapper.dataset.plmodeBound !== "true") {
+      plModeWrapper.dataset.plmodeBound = "true";
+      const items = plModeWrapper.querySelectorAll(".shadcn-dropdown-item");
+      items.forEach(function(item) {
+        item.addEventListener("click", function() {
+          setTimeout(updatePayLoanTidRequiredHint, 0);
+        });
+      });
+    }
 
     if (typeof ensureMembersLoaded === "function") {
       ensureMembersLoaded().catch(function () {});
@@ -17167,6 +18421,7 @@
   }
 
   function closePayLoanModal() {
+    clearPayLoanSmsBox();
     document.getElementById("payLoanModal").classList.add("hidden");
   }
 
@@ -17176,6 +18431,17 @@
       showNotification("You do not have permission to record loan payments.", "warning");
       return;
     }
+    const check = validatePayLoanForm_();
+    if (!check.valid) {
+      showNotification(check.error, "warning");
+      if (check.focusId) {
+        const el = document.getElementById(check.focusId);
+        if (el && typeof el.focus === "function") el.focus();
+      }
+      return;
+    }
+
+    clearPayLoanSmsBox();
     const btn = e.submitter || document.getElementById("pl-submit-btn");
     if (btn) {
       btn.disabled = true;
@@ -17212,15 +18478,7 @@
         }
         handleErr(err);
       })
-      .processLoanPayment({
-        borrower: document.getElementById("pl-member") ? document.getElementById("pl-member").value : "",
-        memberId: document.getElementById("pl-member-id") ? document.getElementById("pl-member-id").value : "",
-        loanId: document.getElementById("pl-loan-id") ? document.getElementById("pl-loan-id").value : "",
-        date: document.getElementById("pl-date") ? document.getElementById("pl-date").value : "",
-        amount: document.getElementById("pl-amount").value,
-        mode: document.getElementById("pl-mode").value,
-        tid: document.getElementById("pl-tid") ? document.getElementById("pl-tid").value.trim() : "",
-      });
+      .processLoanPayment(check.payload);
   });
 
   /* ------------------------------------------------------------------ *
@@ -17949,6 +19207,13 @@
   let invTotalPages = 1;
   let invListCache = [];
   let filteredInvestments = [];
+  let currentLedgerInvestmentId = "";
+
+  function canWriteInvestments() {
+    const perms = window.APP_PERMS || (window.currentUser && window.currentUser.permissions) || {};
+    const roleKey = String((window.currentUser && (window.currentUser.roleKey || window.currentUser.role)) || "").toLowerCase();
+    return Boolean(perms.investmentsWrite || roleKey === "admin" || roleKey === "treasurer");
+  }
 
   function getInvestmentStatusStyle(status) {
     const s = (status || "").toLowerCase().trim();
@@ -18174,13 +19439,16 @@
   }
 
   function openInvestmentLedger(id) {
+    currentLedgerInvestmentId = id || "";
     const inv = invListCache.find(function (x) {
       return String(x.id) === String(id);
     });
     const name = inv ? inv.name : "Investment";
     startAppLoader();
     document.getElementById("inv-ledger-body").innerHTML =
-      '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Loading ledger…</td></tr>';
+      '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">Loading ledger…</td></tr>';
+    const bannerEl = document.getElementById("inv-pending-receivables-banner");
+    if (bannerEl) bannerEl.classList.add("hidden");
     document.getElementById("investmentLedgerModal").classList.remove("hidden");
     document.getElementById("inv-ledger-title").innerText = name || "Investment";
     document.getElementById("inv-ledger-subtitle").innerText = id ? "ID: " + id : "";
@@ -18192,8 +19460,8 @@
         stopAppLoader();
         if (!res || !res.success) {
           document.getElementById("inv-ledger-body").innerHTML =
-            '<tr><td colspan="6" class="px-4 py-8 text-center text-rose-600">' +
-            (res && res.error ? res.error : "Could not load ledger.") +
+            '<tr><td colspan="7" class="px-4 py-8 text-center text-rose-600">' +
+            escapeHtml(res && res.error ? res.error : "Could not load ledger.") +
             "</td></tr>";
           return;
         }
@@ -18207,30 +19475,62 @@
         document.getElementById("inv-sum-withdrawals").innerText = formatMoney(sum.totalWithdrawals);
         renderLedgerBreakdown("inv-withdrawal-breakdown", sum.withdrawalBreakdown);
 
+        const pendingCount = Number(sum.pendingReceivablesCount) || 0;
+        const pendingAmt = Number(sum.pendingReceivables) || 0;
+        if (bannerEl) {
+          if (pendingCount > 0 || pendingAmt > 0) {
+            bannerEl.classList.remove("hidden");
+            const countEl = document.getElementById("inv-pending-receivables-count");
+            const amtEl = document.getElementById("inv-pending-receivables-amount");
+            if (countEl) countEl.textContent = pendingCount + " pending";
+            if (amtEl) amtEl.textContent = formatMoney(pendingAmt);
+          } else {
+            bannerEl.classList.add("hidden");
+          }
+        }
+
         const entries = res.entries || [];
         if (!entries.length) {
           document.getElementById("inv-ledger-body").innerHTML =
-            '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">No ledger entries yet.</td></tr>';
+            '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">No ledger entries yet.</td></tr>';
           return;
         }
 
+        const allowMarkPaid = canWriteInvestments();
         document.getElementById("inv-ledger-body").innerHTML = entries
           .map(function (e) {
             const amtClass = e.amount < 0 ? "text-rose-700 dark:text-rose-400" : "text-slate-800 dark:text-slate-200";
             const typeBadge = ledgerTypeBadge(e.typeKey || "", e.type);
+            const pStatus = String(e.paymentStatus || "").trim();
+            let paymentCell = '<span class="text-slate-400 dark:text-slate-500">—</span>';
+            if (pStatus === "Pending Payment") {
+              const safeTxId = escapeHtml(e.transactionId || "").replace(/'/g, "&#39;");
+              paymentCell =
+                '<div class="inline-flex items-center justify-center gap-1.5 flex-wrap">' +
+                '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60">Pending Payment</span>' +
+                (allowMarkPaid && e.transactionId
+                  ? '<button type="button" onclick="markCashflowPaid(this, \'' +
+                    safeTxId +
+                    '\')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 transition-colors disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap">Mark Paid</button>'
+                  : "") +
+                "</div>";
+            } else if (pStatus === "Paid") {
+              paymentCell =
+                '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60">Paid</span>';
+            }
             return (
               '<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">' +
               '<td class="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">' +
-              e.date +
+              escapeHtml(e.date) +
               "</td>" +
               '<td class="px-4 py-3">' +
               typeBadge +
               "</td>" +
               '<td class="px-4 py-3 text-slate-600 dark:text-slate-300">' +
-              e.category +
+              escapeHtml(e.category) +
               "</td>" +
               '<td class="px-4 py-3 text-slate-700 dark:text-slate-300">' +
-              (e.description || "—") +
+              escapeHtml(e.description || "—") +
               "</td>" +
               '<td class="px-4 py-3 text-right font-mono tabular-nums font-semibold ' +
               amtClass +
@@ -18239,6 +19539,9 @@
               "</td>" +
               '<td class="px-4 py-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">' +
               formatMoney(e.transactionFee) +
+              "</td>" +
+              '<td class="px-4 py-3 text-center">' +
+              paymentCell +
               "</td></tr>"
             );
           })
@@ -18254,6 +19557,41 @@
   function closeInvestmentLedgerModal() {
     document.getElementById("investmentLedgerModal").classList.add("hidden");
   }
+
+  function markCashflowPaid(btnEl, transactionId) {
+    if (!transactionId || !canWriteInvestments()) return;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "Marking...";
+    }
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.success) {
+          if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = "Mark Paid";
+          }
+          handleErr(res || { message: "Failed to mark cashflow as paid." });
+          return;
+        }
+        if (typeof showToast === "function") {
+          showToast(res.alreadyPaid ? "Cashflow was already marked Paid." : "Cashflow marked as Paid.", "success");
+        }
+        if (currentLedgerInvestmentId) {
+          openInvestmentLedger(currentLedgerInvestmentId);
+        }
+        loadInvestments(invPage, true);
+      })
+      .withFailureHandler(function (err) {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = "Mark Paid";
+        }
+        handleErr(err);
+      })
+      .markInvestmentCashflowPaid({ transactionId: transactionId });
+  }
+  window.markCashflowPaid = markCashflowPaid;
 
   function escapeHtml(str) {
     return String(str || "")
@@ -19327,7 +20665,8 @@ function normalizeKenyanPhoneClient_(phone) {
   if (clean.startsWith("+")) clean = clean.substring(1);
   if (clean.startsWith("0")) clean = "254" + clean.substring(1);
   if (clean.length === 9 && (clean.startsWith("7") || clean.startsWith("1"))) clean = "254" + clean;
-  return /^254[17]\d{8}$/.test(clean) ? clean : "";
+  if (/^254[17]\d{8}$/.test(clean)) return clean;
+  return /^[1-9]\d{7,14}$/.test(clean) ? clean : "";
 }
 
 function formatIsoDateLocal_(d) {
@@ -20030,21 +21369,30 @@ function buildDirectWhatsAppUrl_(m) {
   const memberLine = memberId ? (rawName + " (" + memberId + ")") : rawName;
   const period = statementsState.selectedPeriodLabel || statementsState.selectedMonthKey || "Current Period";
   const dateStr = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
+  const dashboardUrl =
+    (typeof commSettingsState !== "undefined" && commSettingsState.settings && commSettingsState.settings.dashboardUrl)
+      ? String(commSettingsState.settings.dashboardUrl).trim()
+      : "";
   const lines = [
-    "📊 *BRIGHTLIFE SHG - MONTHLY STATEMENT* 📊",
-    "────────────────────────────",
-    "📅 *Period:* " + period,
-    "👤 *Member:* " + memberLine,
-    "────────────────────────────",
-    "💰 *SAVINGS OVERVIEW:*",
-    "• Closing Total Savings: " + formatKshStmtExact_(m.savings),
+    "*BRIGHTLIFE SHG - MONTHLY STATEMENT*",
+    "----------------------------",
+    "*Period:* " + period,
+    "*Member:* " + memberLine,
+    "----------------------------",
+    "*SAVINGS OVERVIEW:*",
+    "- Closing Total Savings: " + formatKshStmtExact_(m.savings),
     "",
-    "📋 *LOAN OVERVIEW:*",
-    "• Outstanding Loan Balance: " + formatKshStmtExact_(m.loanBalance),
-    "────────────────────────────",
-    "_For any balance questions, contact the Treasurer._",
-    "_Brightlife SHG Treasury • " + dateStr + "_"
+    "*LOAN OVERVIEW:*",
+    "- Outstanding Loan Balance: " + formatKshStmtExact_(m.loanBalance),
+    "----------------------------"
   ];
+  if (dashboardUrl) {
+    lines.push("*Live Dashboard:* " + dashboardUrl);
+  }
+  lines.push(
+    "_For any balance questions, contact the Treasurer._",
+    "_Brightlife SHG Treasury - " + dateStr + "_"
+  );
   const url = "https://wa.me/" + encodeURIComponent(digits) + "?text=" + encodeURIComponent(lines.join("\n"));
   return isValidWhatsAppUrl_(url) ? url : "";
 }
@@ -23103,6 +24451,7 @@ const DEFAULT_COMM_SETTINGS = {
   autoMonthlyStatements: false,
   autoStatementDay: 1,
   notificationBcc: "",
+  dashboardUrl: "",
   lastAutoDispatchMonth: "",
   lastAutoDispatchTimestamp: "",
   lastAutoDispatchCount: 0
@@ -23299,11 +24648,13 @@ function populateCommunicationSettingsForm_(rawSettings) {
   const inpDay = document.getElementById("comm-auto-statement-day");
   const chkReceipts = document.getElementById("comm-auto-email-receipts");
   const inpBcc = document.getElementById("comm-notification-bcc");
+  const inpDashboardUrl = document.getElementById("comm-dashboard-url");
 
   if (chkMonthly) chkMonthly.checked = Boolean(s.autoMonthlyStatements);
   if (inpDay) inpDay.value = String(s.autoStatementDay || 1);
   if (chkReceipts) chkReceipts.checked = Boolean(s.autoEmailReceipts);
   if (inpBcc) inpBcc.value = s.notificationBcc || "";
+  if (inpDashboardUrl) inpDashboardUrl.value = s.dashboardUrl || "";
 
   const pillEl = document.getElementById("comm-policy-status-pill");
   const activeTextEl = document.getElementById("comm-active-state-text");
@@ -23829,11 +25180,13 @@ function saveLoanPolicySettings() {
   const inpAutoDay = document.getElementById("comm-auto-statement-day");
   const chkAutoReceipts = document.getElementById("comm-auto-email-receipts");
   const inpBcc = document.getElementById("comm-notification-bcc");
+  const inpDashboardUrl = document.getElementById("comm-dashboard-url");
 
   const autoMonthly = chkAutoMonthly ? chkAutoMonthly.checked : commSettingsState.settings.autoMonthlyStatements;
   const autoDayVal = inpAutoDay ? parseInt(inpAutoDay.value, 10) : commSettingsState.settings.autoStatementDay;
   const autoReceipts = chkAutoReceipts ? chkAutoReceipts.checked : commSettingsState.settings.autoEmailReceipts;
   const bccVal = inpBcc ? inpBcc.value.trim() : (commSettingsState.settings.notificationBcc || "");
+  const dashboardUrlVal = inpDashboardUrl ? inpDashboardUrl.value.trim() : (commSettingsState.settings.dashboardUrl || "");
 
   if (isNaN(autoDayVal) || autoDayVal < 1 || autoDayVal > 28) {
     if (typeof showNotification === "function") showNotification("Automated statement dispatch day must be between 1 and 28.", "warning");
@@ -23865,7 +25218,8 @@ function saveLoanPolicySettings() {
     autoEmailReceipts: Boolean(autoReceipts),
     autoMonthlyStatements: Boolean(autoMonthly),
     autoStatementDay: autoDayVal,
-    notificationBcc: bccVal
+    notificationBcc: bccVal,
+    dashboardUrl: dashboardUrlVal || ""
   };
 
   loanPolicyState.isSaving = true;
@@ -24013,7 +25367,7 @@ function saveLoanPolicySettings() {
       completedCount++;
       if (completedCount === totalCalls) finalizeSave_();
     })
-    .saveAuditRetentionSettings(auditRetentionDays);
+    .saveAuditRetentionSettings({ retentionDays: auditRetentionDays });
 }
 
 // Global aliases and exports

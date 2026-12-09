@@ -4,6 +4,13 @@
   let invTotalPages = 1;
   let invListCache = [];
   let filteredInvestments = [];
+  let currentLedgerInvestmentId = "";
+
+  function canWriteInvestments() {
+    const perms = window.APP_PERMS || (window.currentUser && window.currentUser.permissions) || {};
+    const roleKey = String((window.currentUser && (window.currentUser.roleKey || window.currentUser.role)) || "").toLowerCase();
+    return Boolean(perms.investmentsWrite || roleKey === "admin" || roleKey === "treasurer");
+  }
 
   function getInvestmentStatusStyle(status) {
     const s = (status || "").toLowerCase().trim();
@@ -229,13 +236,16 @@
   }
 
   function openInvestmentLedger(id) {
+    currentLedgerInvestmentId = id || "";
     const inv = invListCache.find(function (x) {
       return String(x.id) === String(id);
     });
     const name = inv ? inv.name : "Investment";
     startAppLoader();
     document.getElementById("inv-ledger-body").innerHTML =
-      '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Loading ledger…</td></tr>';
+      '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">Loading ledger…</td></tr>';
+    const bannerEl = document.getElementById("inv-pending-receivables-banner");
+    if (bannerEl) bannerEl.classList.add("hidden");
     document.getElementById("investmentLedgerModal").classList.remove("hidden");
     document.getElementById("inv-ledger-title").innerText = name || "Investment";
     document.getElementById("inv-ledger-subtitle").innerText = id ? "ID: " + id : "";
@@ -247,8 +257,8 @@
         stopAppLoader();
         if (!res || !res.success) {
           document.getElementById("inv-ledger-body").innerHTML =
-            '<tr><td colspan="6" class="px-4 py-8 text-center text-rose-600">' +
-            (res && res.error ? res.error : "Could not load ledger.") +
+            '<tr><td colspan="7" class="px-4 py-8 text-center text-rose-600">' +
+            escapeHtml(res && res.error ? res.error : "Could not load ledger.") +
             "</td></tr>";
           return;
         }
@@ -262,30 +272,62 @@
         document.getElementById("inv-sum-withdrawals").innerText = formatMoney(sum.totalWithdrawals);
         renderLedgerBreakdown("inv-withdrawal-breakdown", sum.withdrawalBreakdown);
 
+        const pendingCount = Number(sum.pendingReceivablesCount) || 0;
+        const pendingAmt = Number(sum.pendingReceivables) || 0;
+        if (bannerEl) {
+          if (pendingCount > 0 || pendingAmt > 0) {
+            bannerEl.classList.remove("hidden");
+            const countEl = document.getElementById("inv-pending-receivables-count");
+            const amtEl = document.getElementById("inv-pending-receivables-amount");
+            if (countEl) countEl.textContent = pendingCount + " pending";
+            if (amtEl) amtEl.textContent = formatMoney(pendingAmt);
+          } else {
+            bannerEl.classList.add("hidden");
+          }
+        }
+
         const entries = res.entries || [];
         if (!entries.length) {
           document.getElementById("inv-ledger-body").innerHTML =
-            '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">No ledger entries yet.</td></tr>';
+            '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">No ledger entries yet.</td></tr>';
           return;
         }
 
+        const allowMarkPaid = canWriteInvestments();
         document.getElementById("inv-ledger-body").innerHTML = entries
           .map(function (e) {
             const amtClass = e.amount < 0 ? "text-rose-700 dark:text-rose-400" : "text-slate-800 dark:text-slate-200";
             const typeBadge = ledgerTypeBadge(e.typeKey || "", e.type);
+            const pStatus = String(e.paymentStatus || "").trim();
+            let paymentCell = '<span class="text-slate-400 dark:text-slate-500">—</span>';
+            if (pStatus === "Pending Payment") {
+              const safeTxId = escapeHtml(e.transactionId || "").replace(/'/g, "&#39;");
+              paymentCell =
+                '<div class="inline-flex items-center justify-center gap-1.5 flex-wrap">' +
+                '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60">Pending Payment</span>' +
+                (allowMarkPaid && e.transactionId
+                  ? '<button type="button" onclick="markCashflowPaid(this, \'' +
+                    safeTxId +
+                    '\')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 transition-colors disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap">Mark Paid</button>'
+                  : "") +
+                "</div>";
+            } else if (pStatus === "Paid") {
+              paymentCell =
+                '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60">Paid</span>';
+            }
             return (
               '<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">' +
               '<td class="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">' +
-              e.date +
+              escapeHtml(e.date) +
               "</td>" +
               '<td class="px-4 py-3">' +
               typeBadge +
               "</td>" +
               '<td class="px-4 py-3 text-slate-600 dark:text-slate-300">' +
-              e.category +
+              escapeHtml(e.category) +
               "</td>" +
               '<td class="px-4 py-3 text-slate-700 dark:text-slate-300">' +
-              (e.description || "—") +
+              escapeHtml(e.description || "—") +
               "</td>" +
               '<td class="px-4 py-3 text-right font-mono tabular-nums font-semibold ' +
               amtClass +
@@ -294,6 +336,9 @@
               "</td>" +
               '<td class="px-4 py-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">' +
               formatMoney(e.transactionFee) +
+              "</td>" +
+              '<td class="px-4 py-3 text-center">' +
+              paymentCell +
               "</td></tr>"
             );
           })
@@ -309,6 +354,41 @@
   function closeInvestmentLedgerModal() {
     document.getElementById("investmentLedgerModal").classList.add("hidden");
   }
+
+  function markCashflowPaid(btnEl, transactionId) {
+    if (!transactionId || !canWriteInvestments()) return;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "Marking...";
+    }
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.success) {
+          if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = "Mark Paid";
+          }
+          handleErr(res || { message: "Failed to mark cashflow as paid." });
+          return;
+        }
+        if (typeof showToast === "function") {
+          showToast(res.alreadyPaid ? "Cashflow was already marked Paid." : "Cashflow marked as Paid.", "success");
+        }
+        if (currentLedgerInvestmentId) {
+          openInvestmentLedger(currentLedgerInvestmentId);
+        }
+        loadInvestments(invPage, true);
+      })
+      .withFailureHandler(function (err) {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = "Mark Paid";
+        }
+        handleErr(err);
+      })
+      .markInvestmentCashflowPaid({ transactionId: transactionId });
+  }
+  window.markCashflowPaid = markCashflowPaid;
 
   function escapeHtml(str) {
     return String(str || "")
