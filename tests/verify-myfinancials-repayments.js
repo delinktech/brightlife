@@ -336,6 +336,14 @@ const html = fs.readFileSync(path.join(baseDir, "src", "client", "views", "MyFin
 assert(html.includes('id="pf-loan-repayments-card"'), "Missing #pf-loan-repayments-card");
 assert(html.includes('id="pf-loan-repayment-count"'), "Missing #pf-loan-repayment-count");
 assert(html.includes('id="pf-loan-repayments-tbody"'), "Missing #pf-loan-repayments-tbody");
+assert(html.includes('id="pf-contrib-pagination"'), "Missing #pf-contrib-pagination");
+assert(html.includes('id="pf-contrib-page-info"'), "Missing #pf-contrib-page-info");
+assert(html.includes('id="pf-contrib-prev"'), "Missing #pf-contrib-prev");
+assert(html.includes('id="pf-contrib-next"'), "Missing #pf-contrib-next");
+assert(html.includes('id="pf-loan-repayments-pagination"'), "Missing #pf-loan-repayments-pagination");
+assert(html.includes('id="pf-loan-repayments-page-info"'), "Missing #pf-loan-repayments-page-info");
+assert(html.includes('id="pf-loan-repayments-prev"'), "Missing #pf-loan-repayments-prev");
+assert(html.includes('id="pf-loan-repayments-next"'), "Missing #pf-loan-repayments-next");
 assert(html.includes("My Loan Repayment History"), "Missing card title");
 assert(html.includes("Your recorded loan repayments and debt service history"), "Missing card subtitle");
 
@@ -412,6 +420,7 @@ function createDomMock() {
       id: id,
       textContent: "",
       innerHTML: "",
+      disabled: false,
       classList: {
         classes: new Set(["hidden"]),
         add: function(c) { this.classes.add(c); },
@@ -427,8 +436,11 @@ function createDomMock() {
     "pf-free-savings-val", "pf-pledged-savings-val", "pf-pledged-savings-badge",
     "pf-dividend-offset-val", "pf-dividend-reinvest-val", "pf-group-pool",
     "pf-group-invested", "pf-group-profit", "pf-group-members",
-    "pf-contrib-count", "pf-contrib-tbody", "pf-loan-count", "pf-loans-tbody",
+    "pf-contrib-count", "pf-contrib-tbody",
+    "pf-contrib-pagination", "pf-contrib-page-info", "pf-contrib-prev", "pf-contrib-next",
+    "pf-loan-count", "pf-loans-tbody",
     "pf-loan-repayments-card", "pf-loan-repayment-count", "pf-loan-repayments-tbody",
+    "pf-loan-repayments-pagination", "pf-loan-repayments-page-info", "pf-loan-repayments-prev", "pf-loan-repayments-next",
     "pf-borrowing-capacity", "pf-borrowing-limit", "pf-borrowing-used", "pf-borrowing-bar",
     "pf-borrowing-badge", "pf-delinquency-lock-banner", "pf-delinquency-lock-reason",
     "pf-loan-progress-pct", "pf-loan-progress-label", "pf-loan-progress-bar",
@@ -512,7 +524,96 @@ assert.strictEqual(clientDomEdward.elements["pf-loan-repayment-count"].textConte
 assert(clientDomEdward.elements["pf-loan-repayments-tbody"].innerHTML.includes("LN-501"), "Tbody should contain active facility LN-501");
 assert(clientDomEdward.elements["pf-loan-repayments-tbody"].innerHTML.includes("TX-23-CIC"), "Tbody should contain ref TX-23-CIC");
 assert(clientDomEdward.elements["pf-loan-repayments-tbody"].innerHTML.includes("CIC MMF"), "Tbody should contain mode CIC MMF");
+assert.strictEqual(clientDomEdward.elements["pf-loan-repayments-pagination"].classList.contains("hidden"), true, "Pagination footer must stay hidden when <= 6 repayments");
 console.log("  ✓ Subtest 3D: Member with repayments recorded in Contributions correctly displays card, count, and all rows.");
+
+// Subtest 3E: 6-entry pagination for My Contribution History & My Loan Repayment History
+const clientDomPag = createDomMock();
+const clientCtxPag = Object.assign({}, clientCtx, { document: clientDomPag.document, window: clientDomPag.window });
+vm.createContext(clientCtxPag);
+vm.runInContext(rawScript, clientCtxPag);
+
+const manyContribs = Array.from({ length: 14 }, (_, i) => ({
+  date: `2026-01-${String(i + 1).padStart(2, "0")}`,
+  type: "Monthly Contribution",
+  mode: "M-Pesa",
+  amount: 5000 + i,
+  amountFormatted: `KES ${(5000 + i).toLocaleString()}`
+}));
+const manyRepayments = Array.from({ length: 13 }, (_, i) => ({
+  date: `2026-02-${String(i + 1).padStart(2, "0")}`,
+  loanId: `LN-PAG-${i + 1}`,
+  tid: `TID-${i + 1}`,
+  mode: "Equity Bank",
+  principalPaid: 1000,
+  interestPaid: 100,
+  totalPaid: 1100,
+  balanceRemaining: 10000 - i * 500,
+  status: "Approved"
+}));
+
+clientCtxPag.renderPersonalFinancials({
+  user: { name: "Pag Tester", memberId: "BLM-999", registrationDate: "2025-01-01", status: "Active" },
+  personalSummary: { savings: 50000 },
+  contributions: manyContribs,
+  loans: [{ id: "LN-PAG-1", balance: 5000, status: "Active" }],
+  loanRepayments: manyRepayments,
+  hasLoans: true
+});
+
+// Contributions Page 1 (1–6 of 14)
+assert.strictEqual(clientDomPag.elements["pf-contrib-count"].textContent, "14 entries");
+assert.strictEqual(clientDomPag.elements["pf-contrib-pagination"].classList.contains("hidden"), false, "Contrib pagination visible when > 6");
+assert.strictEqual(clientDomPag.elements["pf-contrib-page-info"].textContent, "Showing 1–6 of 14");
+assert.strictEqual(clientDomPag.elements["pf-contrib-prev"].disabled, true);
+assert.strictEqual(clientDomPag.elements["pf-contrib-next"].disabled, false);
+assert(clientDomPag.elements["pf-contrib-tbody"].innerHTML.includes("2026-01-01"));
+assert(!clientDomPag.elements["pf-contrib-tbody"].innerHTML.includes("2026-01-07"));
+
+// Contributions Page 2 (7–12 of 14)
+clientCtxPag.window.changePfContribPage(1);
+assert.strictEqual(clientDomPag.elements["pf-contrib-page-info"].textContent, "Showing 7–12 of 14");
+assert.strictEqual(clientDomPag.elements["pf-contrib-prev"].disabled, false);
+assert.strictEqual(clientDomPag.elements["pf-contrib-next"].disabled, false);
+assert(clientDomPag.elements["pf-contrib-tbody"].innerHTML.includes("2026-01-07"));
+assert(!clientDomPag.elements["pf-contrib-tbody"].innerHTML.includes("2026-01-13"));
+
+// Contributions Page 3 (13–14 of 14)
+clientCtxPag.window.changePfContribPage(1);
+assert.strictEqual(clientDomPag.elements["pf-contrib-page-info"].textContent, "Showing 13–14 of 14");
+assert.strictEqual(clientDomPag.elements["pf-contrib-prev"].disabled, false);
+assert.strictEqual(clientDomPag.elements["pf-contrib-next"].disabled, true);
+assert(clientDomPag.elements["pf-contrib-tbody"].innerHTML.includes("2026-01-14"));
+
+// Loan Repayments Page 1 (1–6 of 13)
+assert.strictEqual(clientDomPag.elements["pf-loan-repayment-count"].textContent, "13 payments");
+assert.strictEqual(clientDomPag.elements["pf-loan-repayments-pagination"].classList.contains("hidden"), false, "Repayments pagination visible when > 6");
+assert.strictEqual(clientDomPag.elements["pf-loan-repayments-page-info"].textContent, "Showing 1–6 of 13");
+assert.strictEqual(clientDomPag.elements["pf-loan-repayments-prev"].disabled, true);
+assert.strictEqual(clientDomPag.elements["pf-loan-repayments-next"].disabled, false);
+assert(clientDomPag.elements["pf-loan-repayments-tbody"].innerHTML.includes("LN-PAG-1"));
+assert(!clientDomPag.elements["pf-loan-repayments-tbody"].innerHTML.includes("LN-PAG-7"));
+
+// Loan Repayments Page 3 (13–13 of 13)
+clientCtxPag.window.changePfRepaymentPage(1);
+clientCtxPag.window.changePfRepaymentPage(1);
+assert.strictEqual(clientDomPag.elements["pf-loan-repayments-page-info"].textContent, "Showing 13–13 of 13");
+assert.strictEqual(clientDomPag.elements["pf-loan-repayments-prev"].disabled, false);
+assert.strictEqual(clientDomPag.elements["pf-loan-repayments-next"].disabled, true);
+assert(clientDomPag.elements["pf-loan-repayments-tbody"].innerHTML.includes("LN-PAG-13"));
+
+// Fresh renderPersonalFinancials resets both pages back to 1
+clientCtxPag.renderPersonalFinancials({
+  user: { name: "Pag Tester", memberId: "BLM-999", registrationDate: "2025-01-01", status: "Active" },
+  personalSummary: { savings: 50000 },
+  contributions: manyContribs,
+  loans: [{ id: "LN-PAG-1", balance: 5000, status: "Active" }],
+  loanRepayments: manyRepayments,
+  hasLoans: true
+});
+assert.strictEqual(clientDomPag.elements["pf-contrib-page-info"].textContent, "Showing 1–6 of 14");
+assert.strictEqual(clientDomPag.elements["pf-loan-repayments-page-info"].textContent, "Showing 1–6 of 13");
+console.log("  ✓ Subtest 3E: 6-entry pagination for contributions & loan repayments (page slicing, buttons, totals, reset) verified.");
 
 console.log("\n===============================================================================");
 console.log("   ALL MY FINANCIALS LOAN REPAYMENTS TESTS PASSED (100% GREEN)                 ");

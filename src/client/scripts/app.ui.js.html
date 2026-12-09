@@ -836,6 +836,54 @@
     );
   }
 
+  let lastApiSessionExpiredAt = 0;
+  window.onApiSessionExpired = function (message) {
+    const now = Date.now();
+    if (now - lastApiSessionExpiredAt < 3000) {
+      return;
+    }
+    lastApiSessionExpiredAt = now;
+
+    window.currentUser = null;
+    window.session = null;
+    currentSessionEmail = "";
+    currentSessionRole = "";
+    if (window.ApiClient && typeof window.ApiClient.clearSession === "function") {
+      window.ApiClient.clearSession();
+    }
+
+    if (typeof finishLoader === "function") {
+      finishLoader();
+    } else if (typeof stopAppLoader === "function") {
+      appLoaderActiveRequests = 0;
+      stopAppLoader();
+    }
+
+    const expiredMsg = message || "Your 1-hour Google session expired. Please sign in again.";
+
+    const bannerEl = document.getElementById("session-error-banner");
+    const bannerMsgEl = document.getElementById("session-error-banner-msg");
+    if (bannerMsgEl) {
+      bannerMsgEl.textContent = expiredMsg;
+    }
+    if (bannerEl) {
+      bannerEl.classList.remove("hidden");
+    }
+
+    if (typeof showSessionErrorNotification === "function") {
+      showSessionErrorNotification(expiredMsg);
+    } else if (typeof showNotification === "function") {
+      showNotification(expiredMsg, "warning", 5000);
+    }
+
+    if (typeof showPage === "function") {
+      showPage("sign-in");
+    }
+    if (typeof renderGoogleSignInButton === "function") {
+      renderGoogleSignInButton();
+    }
+  };
+
   /** Set from getSessionInfo(); used for UI gating (server still enforces). */
   window.APP_PERMS = { isMemberOnly: true };
 
@@ -1939,6 +1987,9 @@
 
     if (window.ApiClient) {
       window.ApiClient.setIdToken(response.credential);
+      if (typeof window.ApiClient.notifyTokenUpdated === "function") {
+        window.ApiClient.notifyTokenUpdated(response.credential);
+      }
     }
 
     refreshSessionInfo(function (info) {
@@ -1946,6 +1997,9 @@
       if (btnWrapper) btnWrapper.classList.remove("opacity-50", "pointer-events-none");
       if (info && info.success) {
         sessionAccessDenied = false;
+        const expiredBanner = document.getElementById("session-error-banner");
+        if (expiredBanner) expiredBanner.classList.add("hidden");
+        dismissSessionErrorNotification();
         resolveSessionLandingPage(info);
         if (typeof showNotification === "function") {
           showNotification("Welcome back, " + (info.displayName || "Member") + "!", "success");
@@ -1979,6 +2033,10 @@
     currentSessionRole = "";
     sessionAccessDenied = false;
     cacheClear();
+
+    const expiredBanner = document.getElementById("session-error-banner");
+    if (expiredBanner) expiredBanner.classList.add("hidden");
+    dismissSessionErrorNotification();
 
     closeSessionPopover();
     showPage("sign-in");
@@ -2022,6 +2080,13 @@
     });
   }
   window.forceRefreshCurrentView = forceRefreshCurrentView;
+
+  // 15-minute auto-refresh when tab is visible
+  setInterval(function () {
+    if (document.visibilityState === "visible" && typeof currentActivePageId !== "undefined" && currentActivePageId !== "sign-in") {
+      forceRefreshCurrentView();
+    }
+  }, 15 * 60 * 1000);
 
   function clearCacheAndRefresh() {
     closeSessionPopover();

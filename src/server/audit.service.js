@@ -670,7 +670,13 @@ function saveAuditRetentionSettings(days) {
   if (typeof requireRole_ === "function") {
     requireRole_([ROLE_KEY.ADMIN, ROLE_KEY.TREASURER]);
   }
-  const numDays = parseInt(days, 10);
+  const rawDays = (days && typeof days === "object")
+    ? (days.retentionDays !== undefined ? days.retentionDays : days.days)
+    : days;
+  const resolvedRaw = (rawDays === undefined || rawDays === null || rawDays === "")
+    ? ((typeof PropertiesService !== "undefined" && PropertiesService.getScriptProperties && PropertiesService.getScriptProperties().getProperty("AUDIT_LOG_RETENTION_DAYS")) || 365)
+    : rawDays;
+  const numDays = parseInt(resolvedRaw, 10);
   if (isNaN(numDays) || numDays < 0) {
     throw new Error("Invalid retention days. Must be a non-negative integer (0 for infinite).");
   }
@@ -1091,7 +1097,7 @@ function runSchemaMigrationAddMemberIds_() {
         "Principal Paid",
         "Interest Paid",
         "Fee Paid",
-        "Payment Mode",
+        "Deposit Channel",
         "Transaction ID",
         "Balance Remaining",
         "Status",
@@ -1236,7 +1242,7 @@ function setupAccountsReconciliationSchema_(ss) {
   const requiredHeaders = [
     "Org. Name",
     "Acc. Number",
-    "Payment Mode",
+    "Deposit Channel",
     "Paybill",
     "Inflows",
     "Outflows",
@@ -1341,7 +1347,7 @@ function setupAccountsReconciliationSchema_(ss) {
 
     // Inflows = Contributions + Loan Repayments matching this channel via Named Ranges
     if (freshCol["Inflows"] !== undefined) {
-      const inflowFormula = '=SUMIFS(Contributions_Amount, Contributions_Mode, ' + modeColLetter + r + ', Contributions_Status, "Approved") + SUMIFS(Repayments_TotalPaid, Repayments_Mode, ' + modeColLetter + r + ', Repayments_Status, "Approved")';
+      const inflowFormula = '=SUMIFS(Contributions_Amount, Contributions_Mode, ' + modeColLetter + r + ', Contributions_Status, "Approved", Contributions_Type, "<>Loan Repayment") + SUMIFS(Repayments_TotalPaid, Repayments_Mode, ' + modeColLetter + r + ', Repayments_Status, "Approved")';
       accSheet.getRange(r, freshCol["Inflows"] + 1).setFormula(inflowFormula);
     }
 
@@ -1873,6 +1879,9 @@ function setupAllNamedRanges_(ss) {
       const l = getColLetter_(cvIdx + 1);
       setOrUpdateNamedRange_(ss, "Investments_CarryingValue", getNamedColumnRange_(ss, invSheet.getName(), l));
     }
+    if (iCol["Asset Class"] !== undefined) {
+      setOrUpdateNamedRange_(ss, "Investments_AssetClass", getNamedColumnRange_(ss, invSheet.getName(), getColLetter_(iCol["Asset Class"] + 1)));
+    }
   }
 
   const prjSheet = getSheetByNameInsensitive_(ss, SHEETS.INVESTMENT_PROJECTS);
@@ -1900,6 +1909,9 @@ function setupAllNamedRanges_(ss) {
     }
     if (cfCol["Transaction Fee"] !== undefined) {
       setOrUpdateNamedRange_(ss, "Cashflows_Fee", getNamedColumnRange_(ss, cfSheet.getName(), getColLetter_(cfCol["Transaction Fee"] + 1)));
+    }
+    if (cfCol["Payment Status"] !== undefined) {
+      setOrUpdateNamedRange_(ss, "Cashflows_PaymentStatus", getNamedColumnRange_(ss, cfSheet.getName(), getColLetter_(cfCol["Payment Status"] + 1)));
     }
   }
 
@@ -2277,7 +2289,7 @@ function setupMembersSavingsFormula_(ss) {
       memSheet,
       savColIdx,
       "Total Savings",
-      "MAP(" + memIdLetter + "2:" + memIdLetter + ', LAMBDA(id, IF(id="", "", SUMIFS(Contributions_Amount, Contributions_MemberID, id, Contributions_Status, "Approved"))))'
+      "MAP(" + memIdLetter + "2:" + memIdLetter + ', LAMBDA(id, IF(id="", "", SUMIFS(Contributions_Amount, Contributions_MemberID, id, Contributions_Status, "Approved", Contributions_Type, "<>Loan Repayment"))))'
     );
   }
 

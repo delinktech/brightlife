@@ -9,11 +9,11 @@
 | Metric | Status |
 | :--- | :--- |
 | **Current Live Release** | **`v1.1.0`** (Google Apps Script Build `@172`, deployment `AKfycbx4........wRCA`) |
-| **Total Tracked Tasks** | **53 Tasks** (47 Shipped Production Deliverables + 6 Prioritized Sprint Backlog Tasks) |
-| **Completed & Shipped (`[DONE]`)** | **47 Tasks (88.7%)** |
+| **Total Tracked Tasks** | **54 Tasks** (47 Shipped Production Deliverables + 7 Prioritized Sprint Backlog Tasks) |
+| **Completed & Shipped (`[DONE]`)** | **47 Tasks (87.0%)** |
 | **Active In-Flight (`[IN PROGRESS]`)** | **0 Tasks** |
-| **Prioritized Backlog (`[BACKLOG]`)** | **6 Tasks (`INT-1`, `SEC-2`, `DIV-1`, `OPS-2`, `LOC-1`, `OPS-5`)** |
-| **Current Sprint Focus** | **Decoupled Headless Portal & Google Identity Services Shipped. Ready for next sprint (`INT-1`, `SEC-2`, `DIV-1`).** |
+| **Prioritized Backlog (`[BACKLOG]`)** | **7 Tasks (`UI-9`, `INT-1`, `SEC-2`, `DIV-1`, `OPS-2`, `LOC-1`, `OPS-5`)** |
+| **Current Sprint Focus** | **Decoupled Headless Portal & Google Identity Services Shipped. Ready for next sprint (`UI-9`, `INT-1`, `SEC-2`, `DIV-1`).** |
 
 ---
 
@@ -99,10 +99,11 @@
 
 ### Prioritized Active Sprint Queue (Next Wave Deliverables)
 
-*The following 6 tasks have been technically decomposed, estimated, and synchronized with ClickUp under the **Backlog & Features** list (`1200460000065096`).*
+*The following 7 tasks have been technically decomposed, estimated, and synchronized with ClickUp under the **Backlog & Features** list (`1200460000065096`).*
 
 | Task ID | Domain | Title & Description | Priority | Assigned Agents | ClickUp Link |
 | :---: | :---: | :--- | :---: | :---: | :---: |
+| **`UI-9`** | UI/UX & Member Self-Service | **Client-Side M-Pesa SMS Auto-Fill & Extraction Helper**: Optional collapsible "Paste M-Pesa SMS to Auto-Fill" helper in Record Contribution/Deposit and Loan Repayment modals. 100% client-side multi-format Kenyan M-Pesa parser (Paybill, Till, Send Money/Pochi, Bank-to-M-Pesa) with `Confirmed.` amount anchoring, `DD/MM/YY` date parsing, raw SMS discard, and unchanged `Pending` + Treasurer approval governance. | **P1 (High)** | `@designer`, `@sentinel`, `@shipper` | [ClickUp UI-9](https://app.clickup.com/t/123tzfy285t) |
 | **`INT-1`** | Integration & Ops | **Automated M-Pesa C2B SMS Parser & Transaction Matcher**: Client-side SMS paste/ingestion modal with regex parser, fuzzy member matching engine against phone/name directory, interactive batch staging grid, duplicate reference guard, and atomic posting to Contributions ledger. | **P1 (High)** | `@fixer`, `@designer`, `@sentinel`, `@shipper` | [ClickUp INT-1](https://app.clickup.com/t/123tzfy1ux1) |
 | **`SEC-2`** | Credit Security & Risk | **Guarantor Exposure & Under-Secured Loan Risk Matrix**: Active guarantee liability aggregator across live loans, net unencumbered free savings capacity guard, visual risk badging (Over-Committed Guarantors & Under-Secured Loans), and automatic pledge release on loan settlement. | **P1 (High)** | `@fixer`, `@designer`, `@sentinel`, `@shipper` | [ClickUp SEC-2](https://app.clickup.com/t/123tzfy1ux2) |
 | **`DIV-1`** | Financial Intelligence | **Annual Surplus Distribution & AGM Dividend Yield Simulator**: Actuarial surplus allocation engine after 20% statutory reserve deduction, Rule 5.2 dynamic loan offset vs. savings capitalization waterfall, interactive "what-if" yield slider in Executive Analytics, and printable AGM distribution schedule export. | **P2 (Medium)** | `@analyst`, `@fixer`, `@designer`, `@sentinel` | [ClickUp DIV-1](https://app.clickup.com/t/123tzfy1ux3) |
@@ -114,7 +115,32 @@
 
 ### Detailed Task Decomposition & Acceptance Specifications
 
-#### 1. `INT-1: Automated M-Pesa C2B SMS Parser & Transaction Matcher`
+#### 1. `UI-9: Client-Side M-Pesa SMS Auto-Fill & Extraction Helper`
+* **ClickUp Task:** [`123tzfy285t`](https://app.clickup.com/t/123tzfy285t)
+* **Status:** `[BACKLOG / READY FOR SPRINT]`
+* **Priority:** `P1 (High)`
+* **Domain:** UI/UX & Member Self-Service
+* **Assigned Pipeline:** `@designer` (Modal UX & Client Parser) $\to$ `@sentinel` (Privacy & Governance Audit) $\to$ `@shipper` (Build & Deployment)
+* **Context & Scope Distinction:** Complements `INT-1` (Treasurer bulk/batch C2B reconciliation) by providing individual members with a fast, optional, 100% client-side SMS paste helper inside self-service payment recording modals.
+* **Actionable Subtask Breakdown:**
+  1. **Optional Collapsible SMS Paste Helper (`Contributions.html`, `Loans.html` / `MyFinancials.html`):** Add a compact, collapsible *"Auto-fill from M-Pesa SMS"* paste box at the top of both the **Record Contribution / Deposit** modal and the **Loan Repayment** modal. Keep it strictly optional so members paying via Equity Bank app, Cash, or CIC MMF are never blocked.
+  2. **Editable Form Auto-Fill & Confirmation Pill:** On paste/parse, populate editable form fields (`Transaction ID`, `Amount`, `Date`, and suggested `Payment Channel` when Paybill/Equity/CIC is detected) and render a non-blocking confirmation pill showing extracted details and recipient preview.
+  3. **Robust Multi-Format Kenyan M-Pesa Parser (Client-Side JS):**
+     - Support Paybill (`paid to ... for account ...`), Buy Goods / Till (`paid to ...`), Send Money / Pochi (`sent to ...`), and bank-to-M-Pesa notifications.
+     - Anchor amount extraction strictly on the transferred amount immediately following `Confirmed.` so it never confuses `Transaction cost` or `New M-PESA balance` with the deposit/repayment amount.
+     - Implement explicit `DD/MM/YY` and `DD/MM/YYYY` Kenyan date parsing so dates such as `1/12/26` resolve unambiguously to `2026-12-01` (1 Dec 2026) rather than US `MM/DD/YY`.
+  4. **100% Client-Side Privacy & Governance Safeguards:**
+     - Parse strictly in browser memory; **never** transmit or persist the raw SMS string to Apps Script or Google Sheets (protecting the member's private `New M-PESA balance`). Clear/discard raw SMS textarea input immediately after extraction.
+     - Keep governance untouched: pasted SMS is strictly a data-entry convenience, not proof of payment. Preserve `Pending` default status, Treasurer approval workflow, and server-side duplicate `Transaction ID` checks.
+  5. **Automated Unit Test Suite (`tests/`):** Add unit tests covering Paybill, Till, Send Money, `DD/MM/YY` edge cases (e.g., `1/12/26`), multiple `Ksh` amounts in a single SMS, and graceful fallback on malformed or non-M-Pesa text.
+* **Acceptance Criteria & Definition of Done (DoD):**
+  - Both Record Contribution/Deposit and Loan Repayment modals include the optional collapsible M-Pesa SMS auto-fill helper with Light/Dark theme parity (`DESIGN.md`).
+  - Extracted `Transaction ID`, `Amount`, `Date`, and suggested `Payment Channel` remain editable by the member and display a confirmation pill with recipient preview.
+  - Raw SMS text is cleared after extraction and zero raw SMS data appears in any network payload (`ApiClient` / `google.script.run`).
+  - Existing `Pending` status, Treasurer approval workflow, and duplicate `Transaction ID` guards remain 100% intact.
+  - All Node syntax/VM & parser unit tests pass, `@sentinel` issues `SECURITY_CLEARANCE: PASS`, deployed to GAS/GitHub Pages, and logged in `RELEASES.md`.
+
+#### 2. `INT-1: Automated M-Pesa C2B SMS Parser & Transaction Matcher`
 * **ClickUp Task:** [`123tzfy1ux1`](https://app.clickup.com/t/123tzfy1ux1)
 * **Status:** `[BACKLOG / READY FOR SPRINT]`
 * **Priority:** `P1 (High)`
@@ -132,7 +158,7 @@
   - Flags duplicate reference attempts with non-blocking warning.
   - Commits valid records with full audit logging and passes 15/15 automated tests.
 
-#### 2. `SEC-2: Guarantor Exposure & Under-Secured Loan Risk Matrix`
+#### 3. `SEC-2: Guarantor Exposure & Under-Secured Loan Risk Matrix`
 * **ClickUp Task:** [`123tzfy1ux2`](https://app.clickup.com/t/123tzfy1ux2)
 * **Status:** `[BACKLOG / READY FOR SPRINT]`
 * **Priority:** `P1 (High)`
@@ -148,7 +174,7 @@
   - Loan application modal strictly validates that guarantor pledges $\le$ net unencumbered savings.
   - Fully repaid loans immediately liberate pledged amounts without data leakage.
 
-#### 3. `DIV-1: Annual Surplus Distribution & AGM Dividend Yield Simulator`
+#### 4. `DIV-1: Annual Surplus Distribution & AGM Dividend Yield Simulator`
 * **ClickUp Task:** [`123tzfy1ux3`](https://app.clickup.com/t/123tzfy1ux3)
 * **Status:** `[BACKLOG / READY FOR SPRINT]`
 * **Priority:** `P2 (Medium)`
@@ -164,7 +190,7 @@
   - Bylaw Rule 5.2 offset logic accurately splits funds between debt offset and savings.
   - Exportable audit schedule matches executive dashboard calculations.
 
-#### 4. `OPS-2: Automated Google Drive Workbook Snapshot & Backup Trigger`
+#### 5. `OPS-2: Automated Google Drive Workbook Snapshot & Backup Trigger`
 * **ClickUp Task:** [`123tzfy1ux4`](https://app.clickup.com/t/123tzfy1ux4)
 * **Status:** `[BACKLOG / READY FOR SPRINT]`
 * **Priority:** `P2 (Medium)`
@@ -180,7 +206,7 @@
   - Retention manager bounds storage footprint.
   - Settings panel reflects real-time backup health.
 
-#### 5. `LOC-1: Bilingual Interface Localization (English & Kiswahili)`
+#### 6. `LOC-1: Bilingual Interface Localization (English & Kiswahili)`
 * **ClickUp Task:** [`123tzfy1ux5`](https://app.clickup.com/t/123tzfy1ux5)
 * **Status:** `[BACKLOG / READY FOR SPRINT]`
 * **Priority:** `P3 (Polish)`
@@ -196,7 +222,7 @@
   - User language preference persists across page reloads.
   - Zero layout displacement or broken styling.
 
-#### 6. `OPS-5: Static Portal Bundle Optimization & Minification Pipeline`
+#### 7. `OPS-5: Static Portal Bundle Optimization & Minification Pipeline`
 * **ClickUp Task:** [`123tzfy24bv`](https://app.clickup.com/t/123tzfy24bv)
 * **Status:** `[BACKLOG]`
 * **Priority:** `P2 (Strategic Polish / Future Performance)`
@@ -254,6 +280,7 @@ graph TD
     end
 
     subgraph Prioritized_Sprint_Queue ["Prioritized Sprint Queue (ClickUp Synchronized)"]
+        U9["UI-9: Client-Side M-Pesa SMS Auto-Fill (P1)"]
         I1["INT-1: Automated M-Pesa C2B SMS Parser (P1)"]
         S2["SEC-2: Guarantor Exposure Risk Matrix (P1)"]
         D1["DIV-1: Annual Surplus & AGM Dividend Simulator (P2)"]
@@ -285,6 +312,8 @@ graph TD
     R1 & R2 & V2 & V3 --> N1
     C2 --> N1
 
+    C1 --> U9
+    U9 -.-> I1
     C1 & A3 --> I1
     U2 & G1 & N1 --> S2
     N1 & R2 & C2 --> D1

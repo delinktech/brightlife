@@ -736,30 +736,59 @@
 
   let activeContributionBorrowerLoans = [];
 
+  function setContributionLoanSelectState_(labelText, value, menuHtml, onSelect) {
+    const wrapper = document.getElementById("select-cloan-wrapper");
+    const input = document.getElementById("c-loan-id");
+    const menu = document.getElementById("c-loan-menu");
+    const triggerLabel = wrapper ? wrapper.querySelector(".shadcn-select-label") : null;
+    if (input) input.value = value || "";
+    if (triggerLabel) triggerLabel.textContent = labelText || "-- Choose Loan --";
+    if (menu) {
+      menu.innerHTML = menuHtml || "";
+      menu.classList.add("hidden");
+      if (typeof onSelect === "function") {
+        menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (item) {
+          item.addEventListener("click", function () {
+            const val = this.getAttribute("data-value") || "";
+            const lbl = this.getAttribute("data-label") || this.innerText;
+            if (input) input.value = val;
+            if (triggerLabel) triggerLabel.textContent = lbl;
+            menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (el) {
+              el.classList.toggle("selected", el === item);
+            });
+            menu.classList.add("hidden");
+            if (wrapper) wrapper.classList.remove("open");
+            onSelect(val);
+          });
+        });
+      }
+    }
+  }
+
   function fetchActiveLoansForContributionMember(name, id) {
     const loanWrapper = document.getElementById("c-loan-select-wrapper");
-    const loanSelect = document.getElementById("c-loan-id");
+    const trigger = document.getElementById("c-loan-trigger");
     const badge = document.getElementById("c-loan-count-badge");
     const card = document.getElementById("c-loan-details-card");
     const cType = document.getElementById("c-type") ? document.getElementById("c-type").value : "Monthly Contribution";
 
-    if (!loanWrapper || !loanSelect) return;
-    if (cType !== "Loan Payment") {
+    if (!loanWrapper) return;
+    if (cType !== "Loan Payment" && cType !== "Split Payment") {
       loanWrapper.classList.add("hidden");
       return;
     }
 
-    loanSelect.innerHTML = '<option value="">Loading active loans...</option>';
-    loanSelect.disabled = true;
+    setContributionLoanSelectState_("Loading active loans...", "", "");
+    if (trigger) trigger.disabled = true;
     loanWrapper.classList.remove("hidden");
     if (badge) badge.innerText = "fetching...";
     if (card) card.classList.add("hidden");
 
     google.script.run
       .withSuccessHandler(function (res) {
-        loanSelect.disabled = false;
+        if (trigger) trigger.disabled = false;
         if (!res || !res.success || !res.loans || !res.loans.length) {
-          loanSelect.innerHTML = '<option value="">No active loans found for this member</option>';
+          setContributionLoanSelectState_("No active loans found for this member", "", "");
           if (badge) badge.innerText = "0 loans";
           activeContributionBorrowerLoans = [];
           return;
@@ -768,21 +797,28 @@
         activeContributionBorrowerLoans = res.loans;
         if (badge) badge.innerText = res.loans.length + (res.loans.length === 1 ? " loan" : " loans");
 
+        const itemsHtml = res.loans.map(function (l, idx) {
+          const lbl = "#" + l.loanId + " — Bal: " + formatMoney(l.balance);
+          const selCls = (res.loans.length === 1 && idx === 0) ? " selected" : "";
+          return '<div class="shadcn-dropdown-item' + selCls + '" data-value="' + escapeHtmlAttr(l.loanId) + '" data-label="' + escapeHtmlAttr(lbl) + '">' +
+            '<span class="item-text">#' + escapeHtmlAttr(l.loanId) + ' (' + escapeHtmlAttr(l.status || "Active") + ')</span>' +
+            '<span class="item-id font-mono">' + formatMoney(l.balance) + '</span>' +
+          '</div>';
+        }).join("");
+
         if (res.loans.length === 1) {
           const single = res.loans[0];
-          loanSelect.innerHTML = '<option value="' + single.loanId + '" selected>#' + single.loanId + ' (Bal: ' + formatMoney(single.balance) + ')</option>';
+          const lbl = "#" + single.loanId + " — Bal: " + formatMoney(single.balance);
+          setContributionLoanSelectState_(lbl, single.loanId, itemsHtml, updateContributionLoanDetailsCard);
           updateContributionLoanDetailsCard(single.loanId);
         } else {
-          loanSelect.innerHTML = '<option value="">-- Select from ' + res.loans.length + ' active loans --</option>' +
-            res.loans.map(function(l) {
-              return '<option value="' + l.loanId + '">#' + l.loanId + ' — Outstanding: ' + formatMoney(l.balance) + ' (' + l.status + ')</option>';
-            }).join("");
+          setContributionLoanSelectState_("-- Select from " + res.loans.length + " active loans --", "", itemsHtml, updateContributionLoanDetailsCard);
           if (card) card.classList.add("hidden");
         }
       })
-      .withFailureHandler(function (err) {
-        loanSelect.disabled = false;
-        loanSelect.innerHTML = '<option value="">Failed to load loans</option>';
+      .withFailureHandler(function () {
+        if (trigger) trigger.disabled = false;
+        setContributionLoanSelectState_("Failed to load loans", "", "");
         if (badge) badge.innerText = "error";
       })
       .getMemberActiveLoans(id, name);
@@ -810,20 +846,196 @@
     card.classList.remove("hidden");
   }
 
+  function parseMpesaSmsText_(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return { valid: false, reason: "empty" };
+
+    const tidMatch = text.match(/\b([A-Z0-9]{8,12})\s+Confirmed\b/i);
+    const amtMatch = text.match(/Confirmed\.?\s*(?:Ksh|KES)\s*([\d,]+(?:\.\d{1,2})?)/i);
+    const dateMatch = text.match(/\bon\s+(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/i);
+    const recipMatch = text.match(/(?:paid to|sent to)\s+(.+?)(?:\.?\s+for account|\s+on\s+\d|\.\s+New\b|$)/i);
+
+    if (!tidMatch && !amtMatch) {
+      return { valid: false, reason: "unrecognized" };
+    }
+
+    const tid = tidMatch ? tidMatch[1].toUpperCase() : "";
+    const amount = amtMatch ? parseFloat(amtMatch[1].replace(/,/g, "")) : null;
+    let isoDate = "";
+    let prettyDate = "";
+    if (dateMatch) {
+      const ddNum = parseInt(dateMatch[1], 10);
+      const mmNum = parseInt(dateMatch[2], 10);
+      const yyRaw = dateMatch[3];
+      const yyyy = yyRaw.length === 2 ? "20" + yyRaw : yyRaw;
+      if (mmNum >= 1 && mmNum <= 12 && ddNum >= 1 && ddNum <= 31) {
+        const dd = String(ddNum).padStart(2, "0");
+        const mm = String(mmNum).padStart(2, "0");
+        isoDate = yyyy + "-" + mm + "-" + dd;
+        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        prettyDate = dd + " " + (months[mmNum - 1] || mm) + " " + yyyy;
+      }
+    }
+
+    const upper = text.toUpperCase();
+    let suggestedChannel = "";
+    if (upper.indexOf("EQUITY") !== -1) suggestedChannel = "Equity Bank";
+    else if (upper.indexOf("CIC") !== -1) suggestedChannel = "CIC MMF";
+    else if (upper.indexOf("MANSA") !== -1) suggestedChannel = "Mansa X";
+
+    return {
+      valid: true,
+      tid: tid,
+      amount: (amount !== null && isFinite(amount)) ? amount : null,
+      isoDate: isoDate,
+      prettyDate: prettyDate,
+      recipient: recipMatch ? recipMatch[1].trim() : "",
+      suggestedChannel: suggestedChannel,
+    };
+  }
+
+  let contributionSmsExpanded = false;
+  function toggleContributionSmsBox(forceOpen) {
+    contributionSmsExpanded = typeof forceOpen === "boolean" ? forceOpen : !contributionSmsExpanded;
+    const body = document.getElementById("c-sms-body");
+    const chevron = document.getElementById("c-sms-chevron");
+    if (body) body.classList.toggle("hidden", !contributionSmsExpanded);
+    if (chevron) chevron.classList.toggle("rotate-180", contributionSmsExpanded);
+  }
+
+  function clearContributionSmsBox() {
+    const input = document.getElementById("c-sms-input");
+    const status = document.getElementById("c-sms-status");
+    if (input) input.value = "";
+    if (status) {
+      status.classList.add("hidden");
+      status.innerHTML = "";
+    }
+  }
+
+  function onContributionSmsInput() {
+    const input = document.getElementById("c-sms-input");
+    const statusEl = document.getElementById("c-sms-status");
+    if (!input || !statusEl) return;
+
+    const raw = input.value.trim();
+    if (!raw) {
+      statusEl.classList.add("hidden");
+      return;
+    }
+
+    const parsed = parseMpesaSmsText_(raw);
+    if (!parsed.valid) {
+      statusEl.className = "rounded-lg px-2.5 py-1.5 text-[11px] bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300";
+      statusEl.innerText = "Could not detect a valid M-Pesa confirmation SMS. Please verify or enter fields manually.";
+      statusEl.classList.remove("hidden");
+      return;
+    }
+
+    if (parsed.tid) {
+      const tidEl = document.getElementById("c-tid");
+      if (tidEl) tidEl.value = parsed.tid;
+    }
+    if (parsed.amount !== null) {
+      const amtEl = document.getElementById("c-amount");
+      if (amtEl) amtEl.value = parsed.amount.toFixed(2);
+    }
+    if (parsed.isoDate) {
+      const dateEl = document.getElementById("c-date");
+      if (dateEl) {
+        if (dateEl._flatpickr) dateEl._flatpickr.setDate(parsed.isoDate, true);
+        else dateEl.value = parsed.isoDate;
+      }
+    }
+    if (parsed.suggestedChannel && typeof setShadcnSelectValue === "function") {
+      setShadcnSelectValue("select-cmode-wrapper", parsed.suggestedChannel);
+      updateContributionTidRequiredHint();
+    }
+
+    recalcContributionSplit();
+
+    const parts = [];
+    if (parsed.tid) parts.push("Ref: " + parsed.tid);
+    if (parsed.amount !== null) parts.push("KSh " + parsed.amount.toLocaleString());
+    if (parsed.prettyDate) parts.push(parsed.prettyDate);
+    statusEl.className = "rounded-lg px-2.5 py-1.5 text-[11px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-1.5";
+    statusEl.innerHTML = "<span><strong>Extracted:</strong> " + escapeHtmlAttr(parts.join(" • ")) + "</span>" +
+      (parsed.recipient ? "<span class=\"opacity-80\">To: " + escapeHtmlAttr(parsed.recipient) + "</span>" : "");
+    statusEl.classList.remove("hidden");
+  }
+
+  function updateContributionTidRequiredHint() {
+    const mode = document.getElementById("c-mode") ? document.getElementById("c-mode").value : "";
+    const tType = document.getElementById("c-type") ? document.getElementById("c-type").value : "";
+    const hint = document.getElementById("c-tid-req-hint");
+    if (!hint) return;
+    const isCashOrOffset = mode.toLowerCase() === "cash" || mode.toLowerCase().indexOf("offset") !== -1;
+    const req = tType === "Split Payment" || !isCashOrOffset;
+    hint.classList.toggle("hidden", !req);
+  }
+
+  function recalcContributionSplit() {
+    const tType = document.getElementById("c-type") ? document.getElementById("c-type").value : "";
+    if (tType !== "Split Payment") return;
+
+    const total = parseFloat(document.getElementById("c-amount") ? document.getElementById("c-amount").value : "0") || 0;
+    const sav = parseFloat(document.getElementById("c-split-savings") ? document.getElementById("c-split-savings").value : "0") || 0;
+    const loan = parseFloat(document.getElementById("c-split-loan") ? document.getElementById("c-split-loan").value : "0") || 0;
+    const allocated = sav + loan;
+    const diff = total - allocated;
+
+    const badge = document.getElementById("c-split-balance-badge");
+    if (badge) {
+      if (total > 0 && Math.abs(diff) < 0.01 && sav > 0 && loan > 0) {
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700";
+        badge.innerText = allocated.toLocaleString() + " / " + total.toLocaleString() + " Balanced";
+      } else if (diff > 0 && allocated > 0) {
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700";
+        badge.innerText = "Remaining: KSh " + diff.toLocaleString();
+      } else if (diff < 0) {
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700";
+        badge.innerText = "Over by KSh " + Math.abs(diff).toLocaleString();
+      } else {
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300";
+        badge.innerText = "Enter split amounts";
+      }
+    }
+
+    const rawTid = (document.getElementById("c-tid") ? document.getElementById("c-tid").value : "").trim().toUpperCase() || "REF";
+    const savRefEl = document.getElementById("c-prev-sav-ref");
+    const lnRefEl = document.getElementById("c-prev-ln-ref");
+    const savAmtEl = document.getElementById("c-prev-sav-amt");
+    const lnAmtEl = document.getElementById("c-prev-ln-amt");
+    if (savRefEl) savRefEl.innerText = rawTid + "-SAV";
+    if (lnRefEl) lnRefEl.innerText = rawTid + "-LN";
+    if (savAmtEl) savAmtEl.innerText = "KSh " + sav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (lnAmtEl) lnAmtEl.innerText = "KSh " + loan.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
   function onContributionTypeChanged(newType) {
     const loanWrapper = document.getElementById("c-loan-select-wrapper");
+    const splitWrapper = document.getElementById("c-split-wrapper");
+    const amountLabel = document.getElementById("c-amount-label");
     const submitBtn = document.getElementById("c-submit-btn");
     const mName = document.getElementById("c-member") ? document.getElementById("c-member").value : "";
     const mId = document.getElementById("c-member-id") ? document.getElementById("c-member-id").value : "";
 
-    if (newType === "Loan Payment") {
-      if (submitBtn) submitBtn.innerText = "Submit Loan Payment";
+    const isLoan = newType === "Loan Payment";
+    const isSplit = newType === "Split Payment";
+
+    if (splitWrapper) splitWrapper.classList.toggle("hidden", !isSplit);
+    if (amountLabel) amountLabel.innerText = isSplit ? "Total Receipt Amount (KSh)" : "Amount (KSh)";
+    updateContributionTidRequiredHint();
+
+    if (isLoan || isSplit) {
+      if (submitBtn) submitBtn.innerText = isSplit ? "Submit Split Transaction" : "Submit Loan Payment";
       if (mName || mId) {
         fetchActiveLoansForContributionMember(mName, mId);
       } else if (loanWrapper) {
         loanWrapper.classList.remove("hidden");
-        document.getElementById("c-loan-id").innerHTML = '<option value="">-- Please select member first --</option>';
+        setContributionLoanSelectState_("-- Please select member first --", "", "");
       }
+      if (isSplit) recalcContributionSplit();
     } else {
       if (submitBtn) submitBtn.innerText = "Submit Transaction";
       if (loanWrapper) loanWrapper.classList.add("hidden");
@@ -843,7 +1055,7 @@
     if (combobox) combobox.classList.add("hidden");
 
     const cType = document.getElementById("c-type") ? document.getElementById("c-type").value : "Monthly Contribution";
-    if (cType === "Loan Payment") {
+    if (cType === "Loan Payment" || cType === "Split Payment") {
       fetchActiveLoansForContributionMember(name, id);
     }
   }
@@ -872,18 +1084,20 @@
 
     const loanWrapper = document.getElementById("c-loan-select-wrapper");
     if (loanWrapper) loanWrapper.classList.add("hidden");
+    const splitWrapper = document.getElementById("c-split-wrapper");
+    if (splitWrapper) splitWrapper.classList.add("hidden");
+    const amountLabel = document.getElementById("c-amount-label");
+    if (amountLabel) amountLabel.innerText = "Amount (KSh)";
+    clearContributionSmsBox();
+    toggleContributionSmsBox(false);
+    updateContributionTidRequiredHint();
     const card = document.getElementById("c-loan-details-card");
     if (card) card.classList.add("hidden");
-    const loanSelect = document.getElementById("c-loan-id");
-    if (loanSelect) {
-      loanSelect.onchange = function() {
-        updateContributionLoanDetailsCard(this.value);
-      };
-    }
+    setContributionLoanSelectState_("-- Choose Loan --", "", "");
     const submitBtn = document.getElementById("c-submit-btn");
     if (submitBtn) submitBtn.innerText = "Submit Transaction";
 
-    // Setup listener on shadcn select for transaction type (once)
+    // Setup listener on shadcn select for transaction type & deposit channel (once)
     const cTypeWrapper = document.getElementById("select-ctype-wrapper");
     if (cTypeWrapper && cTypeWrapper.dataset.ctypeBound !== "true") {
       cTypeWrapper.dataset.ctypeBound = "true";
@@ -892,6 +1106,16 @@
         item.addEventListener("click", function() {
           const val = this.getAttribute("data-value");
           onContributionTypeChanged(val);
+        });
+      });
+    }
+    const cModeWrapper = document.getElementById("select-cmode-wrapper");
+    if (cModeWrapper && cModeWrapper.dataset.cmodeBound !== "true") {
+      cModeWrapper.dataset.cmodeBound = "true";
+      const items = cModeWrapper.querySelectorAll(".shadcn-dropdown-item");
+      items.forEach(function(item) {
+        item.addEventListener("click", function() {
+          setTimeout(updateContributionTidRequiredHint, 0);
         });
       });
     }
@@ -904,28 +1128,150 @@
   }
 
   function closeContributionModal() {
+    clearContributionSmsBox();
     document.getElementById("contributionModal").classList.add("hidden");
+  }
+
+  function validateContributionForm_() {
+    const memberName = document.getElementById("c-member") ? document.getElementById("c-member").value.trim() : "";
+    const memberId = document.getElementById("c-member-id") ? document.getElementById("c-member-id").value.trim() : "";
+    const tType = document.getElementById("c-type") ? document.getElementById("c-type").value.trim() : "Monthly Contribution";
+    const dateVal = document.getElementById("c-date") ? document.getElementById("c-date").value.trim() : "";
+    const amountVal = parseFloat(document.getElementById("c-amount") ? document.getElementById("c-amount").value : "0");
+    const modeVal = document.getElementById("c-mode") ? document.getElementById("c-mode").value.trim() : "";
+    const tidVal = document.getElementById("c-tid") ? document.getElementById("c-tid").value.trim() : "";
+    const loanIdVal = document.getElementById("c-loan-id") ? document.getElementById("c-loan-id").value.trim() : "";
+
+    if (!memberName && !memberId) {
+      return { valid: false, focusId: "c-member-search", error: "Please select a member from the dropdown list." };
+    }
+    if (!dateVal) {
+      return { valid: false, focusId: "c-date", error: "Please enter a valid transaction date." };
+    }
+    if (!isFinite(amountVal) || amountVal <= 0) {
+      return { valid: false, focusId: "c-amount", error: "Amount must be greater than zero." };
+    }
+    if (!modeVal) {
+      return { valid: false, error: "Please select a Deposit Channel." };
+    }
+
+    const isCashOrOffset = modeVal.toLowerCase() === "cash" || modeVal.toLowerCase().indexOf("offset") !== -1;
+    if ((tType === "Split Payment" || !isCashOrOffset) && !tidVal) {
+      return { valid: false, focusId: "c-tid", error: "Reference / Receipt No. is required for " + (tType === "Split Payment" ? "Split Payment" : modeVal) + "." };
+    }
+
+    if ((tType === "Loan Payment" || tType === "Split Payment") && !loanIdVal) {
+      return { valid: false, focusId: "c-loan-id", error: "Please select the target Loan Facility." };
+    }
+
+    if (tType === "Split Payment") {
+      const savVal = parseFloat(document.getElementById("c-split-savings") ? document.getElementById("c-split-savings").value : "0");
+      const loanVal = parseFloat(document.getElementById("c-split-loan") ? document.getElementById("c-split-loan").value : "0");
+      if (!isFinite(savVal) || savVal <= 0) {
+        return { valid: false, focusId: "c-split-savings", error: "Monthly Contribution portion must be greater than zero." };
+      }
+      if (!isFinite(loanVal) || loanVal <= 0) {
+        return { valid: false, focusId: "c-split-loan", error: "Loan Repayment portion must be greater than zero." };
+      }
+      if (Math.abs((savVal + loanVal) - amountVal) >= 0.01) {
+        return {
+          valid: false,
+          focusId: "c-split-savings",
+          error: "Split amounts (KSh " + (savVal + loanVal).toLocaleString() + ") must equal Total Receipt Amount (KSh " + amountVal.toLocaleString() + ")."
+        };
+      }
+      return {
+        valid: true,
+        tType: tType,
+        payload: {
+          memberName: memberName,
+          memberId: memberId,
+          loanId: loanIdVal,
+          date: dateVal,
+          totalAmount: amountVal,
+          savingsAmount: savVal,
+          loanAmount: loanVal,
+          mode: modeVal,
+          tid: tidVal.toUpperCase(),
+        },
+      };
+    }
+
+    return {
+      valid: true,
+      tType: tType,
+      payload: {
+        memberName: memberName,
+        memberId: memberId,
+        loanId: loanIdVal,
+        date: dateVal,
+        amount: amountVal,
+        mode: modeVal,
+        tid: tidVal,
+      },
+    };
   }
 
   document.getElementById("contributionForm").addEventListener("submit", function (e) {
     e.preventDefault();
+    const check = validateContributionForm_();
+    if (!check.valid) {
+      showNotification(check.error, "warning");
+      if (check.focusId) {
+        const el = document.getElementById(check.focusId);
+        if (el && typeof el.focus === "function") el.focus();
+      }
+      return;
+    }
+
     const btn = e.submitter || document.getElementById("c-submit-btn");
+    const origLabel = btn.innerText;
     btn.disabled = true;
     btn.innerText = "Submitting...";
 
-    const tType = document.getElementById("c-type").value;
-    const isLoanPayment = tType === "Loan Payment";
+    // Privacy safeguard: always clear any pasted M-Pesa SMS text before RPC
+    clearContributionSmsBox();
 
-    if (isLoanPayment) {
+    if (check.tType === "Split Payment") {
+      google.script.run
+        .withSuccessHandler(function (res) {
+          btn.disabled = false;
+          btn.innerText = "Submit Split Transaction";
+          if (!res || !res.success) {
+            handleErr(res && res.error ? { message: res.error } : { message: "Split transaction failed." });
+            return;
+          }
+          if (typeof cacheClear === "function") {
+            cacheClear("contributions_");
+            cacheClear("loans_");
+            cacheClear("loan_repayments_");
+            cacheClear("home_analytics");
+            cacheClear("personal_financials");
+            cacheClear("members_list");
+          }
+          closeContributionModal();
+          loadContributions(1, true);
+          if (typeof loadLoans === "function") loadLoans(1, true);
+          if (typeof loadLoanRepayments === "function") loadLoanRepayments(1, true);
+          if (typeof refreshDashboard === "function") refreshDashboard(true);
+          showNotification("Split transaction recorded (" + res.savingsTid + " & " + res.loanTid + ").", "success");
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.innerText = origLabel || "Try Again";
+          handleErr(err);
+        })
+        .saveSplitTransaction(check.payload);
+    } else if (check.tType === "Loan Payment") {
       // Route through dedicated Loan Payment flow
       const payload = {
-        borrower: document.getElementById("c-member").value,
-        memberId: document.getElementById("c-member-id") ? document.getElementById("c-member-id").value : "",
-        loanId: document.getElementById("c-loan-id") ? document.getElementById("c-loan-id").value : "",
-        date: document.getElementById("c-date") ? document.getElementById("c-date").value : "",
-        amount: document.getElementById("c-amount").value,
-        mode: document.getElementById("c-mode").value,
-        tid: document.getElementById("c-tid").value,
+        borrower: check.payload.memberName,
+        memberId: check.payload.memberId,
+        loanId: check.payload.loanId,
+        date: check.payload.date,
+        amount: check.payload.amount,
+        mode: check.payload.mode,
+        tid: check.payload.tid,
       };
 
       google.script.run
@@ -959,13 +1305,13 @@
     } else {
       // Route through standard Contribution flow
       const payload = {
-        date: document.getElementById("c-date").value,
-        amount: document.getElementById("c-amount").value,
-        memberName: document.getElementById("c-member").value,
-        memberId: document.getElementById("c-member-id") ? document.getElementById("c-member-id").value : "",
-        mode: document.getElementById("c-mode").value,
-        tid: document.getElementById("c-tid").value,
-        type: tType,
+        date: check.payload.date,
+        amount: check.payload.amount,
+        memberName: check.payload.memberName,
+        memberId: check.payload.memberId,
+        mode: check.payload.mode,
+        tid: check.payload.tid,
+        type: check.tType,
       };
 
       google.script.run

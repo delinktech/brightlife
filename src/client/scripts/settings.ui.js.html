@@ -25,6 +25,7 @@ const DEFAULT_COMM_SETTINGS = {
   autoMonthlyStatements: false,
   autoStatementDay: 1,
   notificationBcc: "",
+  dashboardUrl: "",
   lastAutoDispatchMonth: "",
   lastAutoDispatchTimestamp: "",
   lastAutoDispatchCount: 0
@@ -221,11 +222,13 @@ function populateCommunicationSettingsForm_(rawSettings) {
   const inpDay = document.getElementById("comm-auto-statement-day");
   const chkReceipts = document.getElementById("comm-auto-email-receipts");
   const inpBcc = document.getElementById("comm-notification-bcc");
+  const inpDashboardUrl = document.getElementById("comm-dashboard-url");
 
   if (chkMonthly) chkMonthly.checked = Boolean(s.autoMonthlyStatements);
   if (inpDay) inpDay.value = String(s.autoStatementDay || 1);
   if (chkReceipts) chkReceipts.checked = Boolean(s.autoEmailReceipts);
   if (inpBcc) inpBcc.value = s.notificationBcc || "";
+  if (inpDashboardUrl) inpDashboardUrl.value = s.dashboardUrl || "";
 
   const pillEl = document.getElementById("comm-policy-status-pill");
   const activeTextEl = document.getElementById("comm-active-state-text");
@@ -751,11 +754,13 @@ function saveLoanPolicySettings() {
   const inpAutoDay = document.getElementById("comm-auto-statement-day");
   const chkAutoReceipts = document.getElementById("comm-auto-email-receipts");
   const inpBcc = document.getElementById("comm-notification-bcc");
+  const inpDashboardUrl = document.getElementById("comm-dashboard-url");
 
   const autoMonthly = chkAutoMonthly ? chkAutoMonthly.checked : commSettingsState.settings.autoMonthlyStatements;
   const autoDayVal = inpAutoDay ? parseInt(inpAutoDay.value, 10) : commSettingsState.settings.autoStatementDay;
   const autoReceipts = chkAutoReceipts ? chkAutoReceipts.checked : commSettingsState.settings.autoEmailReceipts;
   const bccVal = inpBcc ? inpBcc.value.trim() : (commSettingsState.settings.notificationBcc || "");
+  const dashboardUrlVal = inpDashboardUrl ? inpDashboardUrl.value.trim() : (commSettingsState.settings.dashboardUrl || "");
 
   if (isNaN(autoDayVal) || autoDayVal < 1 || autoDayVal > 28) {
     if (typeof showNotification === "function") showNotification("Automated statement dispatch day must be between 1 and 28.", "warning");
@@ -787,7 +792,8 @@ function saveLoanPolicySettings() {
     autoEmailReceipts: Boolean(autoReceipts),
     autoMonthlyStatements: Boolean(autoMonthly),
     autoStatementDay: autoDayVal,
-    notificationBcc: bccVal
+    notificationBcc: bccVal,
+    dashboardUrl: dashboardUrlVal || ""
   };
 
   loanPolicyState.isSaving = true;
@@ -935,7 +941,7 @@ function saveLoanPolicySettings() {
       completedCount++;
       if (completedCount === totalCalls) finalizeSave_();
     })
-    .saveAuditRetentionSettings(auditRetentionDays);
+    .saveAuditRetentionSettings({ retentionDays: auditRetentionDays });
 }
 
 // Global aliases and exports

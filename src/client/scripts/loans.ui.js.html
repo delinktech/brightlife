@@ -13,6 +13,37 @@
   let loanSortDirection = null; // 'asc' | 'desc' | null
   let loanPreset = "all";
   let loadedPaymentChannels = ["Equity Bank", "CIC MMF", "Cash", "Mansa X", "M-Pesa"];
+  let repaymentsLedgerMode = "closed"; // 'closed' | 'loan' | 'pending'
+  let activeLedgerLoanId = "";
+  let activeLedgerBorrower = "";
+
+  function escapeLoanHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function updatePendingRepaymentsBanner(repayments) {
+    const banner = document.getElementById("loans-pending-rep-banner");
+    const textEl = document.getElementById("loans-pending-rep-text");
+    if (!banner) return;
+    const list = Array.isArray(repayments) ? repayments : [];
+    const pendingCount = list.filter(function (r) {
+      return String(r.status || "").toLowerCase().trim() === "pending";
+    }).length;
+    if (pendingCount > 0) {
+      if (textEl) {
+        textEl.textContent =
+          "\u23F3 " + pendingCount + " Pending Repayment" + (pendingCount === 1 ? "" : "s") + " to Verify";
+      }
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
 
   function renderRepaymentStatusBadge(status) {
     if (typeof renderStatusPill === "function") {
@@ -139,11 +170,19 @@
     const body = document.getElementById("loan-repayments-body");
     if (!body) return;
     if (!repayments || !repayments.length) {
+      let emptyMsg = "No loan repayments recorded yet.";
+      if (loadedRepayments.length > 0) {
+        emptyMsg = repaymentsLedgerMode === "pending"
+          ? "All pending repayments have been verified."
+          : "No loan repayments match your search or filter criteria.";
+      } else if (repaymentsLedgerMode === "loan" && activeLedgerLoanId) {
+        emptyMsg = "No repayments recorded yet for Loan #" + escapeLoanHtml(activeLedgerLoanId) + ".";
+      } else if (repaymentsLedgerMode === "pending") {
+        emptyMsg = "No pending repayments awaiting verification.";
+      }
       body.innerHTML =
         '<tr><td colspan="12" class="px-4 py-6 text-center text-xs text-slate-400">' +
-        (loadedRepayments.length > 0
-          ? "No loan repayments match your search or filter criteria."
-          : "No loan repayments recorded yet.") +
+        emptyMsg +
         "</td></tr>";
       return;
     }
@@ -153,15 +192,15 @@
       const remClass = remBal > 0 ? "text-slate-700 dark:text-slate-300" : "text-slate-500 dark:text-slate-400";
       return (
         '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">' +
-        '<td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">' + (r.date || "—") + '</td>' +
-        '<td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono">' + (r.paymentId || "—") + '</td>' +
-        '<td class="px-4 py-2.5 text-xs font-mono font-semibold text-slate-700 dark:text-slate-300">#' + (r.loanId || "—") + '</td>' +
-        '<td class="px-4 py-2.5 text-xs font-medium text-slate-900 dark:text-white">' + (r.borrower || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">' + escapeLoanHtml(r.date || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono">' + escapeLoanHtml(r.paymentId || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-xs font-mono font-semibold text-slate-700 dark:text-slate-300">#' + escapeLoanHtml(r.loanId || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-xs font-medium text-slate-900 dark:text-white">' + escapeLoanHtml(r.borrower || "—") + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-white">' + formatMoney(r.totalPaid) + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400 font-medium">' + formatMoney(r.principalPaid) + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs text-sky-700 dark:text-sky-400 font-medium">' + formatMoney(r.interestPaid) + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs text-amber-700 dark:text-amber-400 font-medium">' + formatMoney(r.feePaid) + '</td>' +
-        '<td class="px-4 py-2.5 text-center text-xs text-slate-600 dark:text-slate-300">' + (r.mode || "—") + '</td>' +
+        '<td class="px-4 py-2.5 text-center text-xs text-slate-600 dark:text-slate-300">' + escapeLoanHtml(r.mode || "—") + '</td>' +
         '<td class="px-4 py-2.5 text-right font-mono tabular-nums text-xs ' + remClass + '">' + formatMoney(remBal) + '</td>' +
         '<td class="px-4 py-2.5 text-center">' + renderRepaymentStatusBadge(r.status) + '</td>' +
         '<td class="px-4 py-2.5 text-center">' + renderTreasurerRepaymentActions(r) + '</td>' +
@@ -177,8 +216,13 @@
     const q = (searchEl ? searchEl.value : "").toLowerCase().trim();
     const statusFilter = (statusEl ? statusEl.value : "all").toLowerCase().trim();
     const channelFilter = (channelEl ? channelEl.value : "all").toLowerCase().trim();
+    const scopedLoanId = repaymentsLedgerMode === "loan" ? activeLedgerLoanId.toLowerCase().trim() : "";
 
     filteredRepayments = (loadedRepayments || []).filter(function (r) {
+      if (scopedLoanId) {
+        const rLoanId = String(r.loanId || "").trim().toLowerCase();
+        if (rLoanId !== scopedLoanId) return false;
+      }
       if (q) {
         const hay = [r.paymentId, r.loanId, r.borrower, r.memberId, r.tid, r.mode, r.date].join(" ").toLowerCase();
         if (hay.indexOf(q) === -1) return false;
@@ -236,16 +280,49 @@
     filterRepaymentsTable(repPage);
   }
 
-  function loadLoanRepayments(page, forceRefresh) {
+  function checkPendingRepaymentsBanner(forceRefresh) {
+    const checkKey = "loan_repayments_pending_check_p1_l50";
+    const entry = (!forceRefresh && typeof cacheGetEntry === "function") ? cacheGetEntry(checkKey) : null;
+    const cached = entry ? entry.data : null;
+    const isFresh = Boolean(entry && entry.timestamp && (Date.now() - Number(entry.timestamp) < 60000));
+    if (cached) {
+      updatePendingRepaymentsBanner(cached.repayments || []);
+      if (isFresh) return;
+    }
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.success) return;
+        if (typeof cacheSet === "function") cacheSet(checkKey, res, 5 * 60 * 1000);
+        updatePendingRepaymentsBanner(res.repayments || []);
+      })
+      .getLoanRepaymentsData("", 1, 50);
+  }
+
+  function loadLoanRepayments(page, forceRefresh, loanIdOverride) {
     repPage = Number(page) > 0 ? Number(page) : 1;
+    const hasExplicitLoan = typeof loanIdOverride === "string";
+    const targetLoanId = hasExplicitLoan
+      ? loanIdOverride.trim()
+      : (repaymentsLedgerMode === "loan" ? activeLedgerLoanId.trim() : "");
+
+    // Lightweight background check on initial Loans tab load when sub-ledger is closed
+    if (repaymentsLedgerMode === "closed" && !hasExplicitLoan) {
+      checkPendingRepaymentsBanner(Boolean(forceRefresh));
+      return;
+    }
+
     const body = document.getElementById("loan-repayments-body");
-    const cacheKey = "loan_repayments_p" + repPage + "_l2000";
+    const fetchLimit = targetLoanId ? 500 : 2000;
+    const cacheKey = targetLoanId
+      ? ("loan_repayments_loan_" + targetLoanId)
+      : ("loan_repayments_p" + repPage + "_l2000");
     const entry = (!forceRefresh && typeof cacheGetEntry === "function") ? cacheGetEntry(cacheKey) : null;
     const cached = entry ? entry.data : null;
     const hasCached = Boolean(cached);
     const isFresh = Boolean(entry && entry.timestamp && (Date.now() - Number(entry.timestamp) < 60000));
 
     if (hasCached) {
+      if (!targetLoanId) updatePendingRepaymentsBanner(cached.repayments || []);
       applyLoanRepaymentsData(cached);
       if (isFresh) return;
     } else if (body) {
@@ -261,7 +338,7 @@
           if (!hasCached) {
             loadedRepayments = [];
             filteredRepayments = [];
-            if (body) body.innerHTML = '<tr><td colspan="12" class="px-4 py-4 text-center text-xs text-amber-600">Failed to load sub-ledger: ' + (res && res.error ? res.error : "") + '</td></tr>';
+            if (body) body.innerHTML = '<tr><td colspan="12" class="px-4 py-4 text-center text-xs text-amber-600">Failed to load sub-ledger: ' + escapeLoanHtml(res && res.error ? res.error : "") + '</td></tr>';
             if (typeof renderTablePagination === "function") {
               renderTablePagination("repayments-pagination", {
                 currentPage: 1,
@@ -277,15 +354,109 @@
           return;
         }
         if (typeof cacheSet === "function") cacheSet(cacheKey, res, 5 * 60 * 1000);
+        if (!targetLoanId) {
+          updatePendingRepaymentsBanner(res.repayments || []);
+        } else if (forceRefresh) {
+          checkPendingRepaymentsBanner(true);
+        }
         applyLoanRepaymentsData(res);
       })
       .withFailureHandler(function (err) {
         if (!hasCached && body) {
-          body.innerHTML = '<tr><td colspan="12" class="px-4 py-4 text-center text-xs text-rose-600">Error loading sub-ledger: ' + (err && err.message ? err.message : err) + '</td></tr>';
+          body.innerHTML = '<tr><td colspan="12" class="px-4 py-4 text-center text-xs text-rose-600">Error loading sub-ledger: ' + escapeLoanHtml(err && err.message ? err.message : err) + '</td></tr>';
         }
       })
-      .getLoanRepaymentsData("", 1, 2000);
+      .getLoanRepaymentsData(targetLoanId, 1, fetchLimit);
   }
+
+  function openLoanIndividualLedger(loanId, borrowerName) {
+    const cleanId = String(loanId || "").trim();
+    if (!cleanId) return;
+    repaymentsLedgerMode = "loan";
+    activeLedgerLoanId = cleanId;
+    activeLedgerBorrower = String(borrowerName || "").trim();
+
+    const card = document.getElementById("loan-repayments-card");
+    const titleEl = document.getElementById("loan-repayments-title");
+    const subEl = document.getElementById("loan-repayments-subtitle");
+    const printBtn = document.getElementById("loan-repayments-print-btn");
+    const searchEl = document.getElementById("rep-search-input");
+    const statusEl = document.getElementById("rep-status-filter");
+    const channelEl = document.getElementById("rep-channel-filter");
+
+    if (titleEl) titleEl.textContent = "Repayment Ledger \u2014 #" + cleanId;
+    if (subEl) {
+      subEl.textContent =
+        (activeLedgerBorrower ? activeLedgerBorrower + " \u00B7 " : "") +
+        "Individual payment transactions showing principal, interest & fee breakdown.";
+    }
+    if (printBtn) printBtn.classList.remove("hidden");
+    if (searchEl) searchEl.value = "";
+    if (statusEl) statusEl.value = "all";
+    if (channelEl) channelEl.value = "all";
+    if (card) {
+      card.classList.remove("hidden");
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    loadLoanRepayments(1, false, cleanId);
+  }
+  window.openLoanIndividualLedger = openLoanIndividualLedger;
+
+  function openPendingRepaymentsQueue() {
+    repaymentsLedgerMode = "pending";
+    activeLedgerLoanId = "";
+    activeLedgerBorrower = "";
+
+    const card = document.getElementById("loan-repayments-card");
+    const titleEl = document.getElementById("loan-repayments-title");
+    const subEl = document.getElementById("loan-repayments-subtitle");
+    const printBtn = document.getElementById("loan-repayments-print-btn");
+    const searchEl = document.getElementById("rep-search-input");
+    const statusEl = document.getElementById("rep-status-filter");
+    const channelEl = document.getElementById("rep-channel-filter");
+
+    if (titleEl) titleEl.textContent = "Pending Repayments Queue";
+    if (subEl) {
+      subEl.textContent = "Unverified member repayments awaiting Treasurer approval across all loans.";
+    }
+    if (printBtn) printBtn.classList.add("hidden");
+    if (searchEl) searchEl.value = "";
+    if (statusEl) statusEl.value = "pending";
+    if (channelEl) channelEl.value = "all";
+    if (card) {
+      card.classList.remove("hidden");
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    loadLoanRepayments(1, false, "");
+  }
+  window.openPendingRepaymentsQueue = openPendingRepaymentsQueue;
+
+  function closeLoanRepaymentsLedger() {
+    repaymentsLedgerMode = "closed";
+    activeLedgerLoanId = "";
+    activeLedgerBorrower = "";
+    const card = document.getElementById("loan-repayments-card");
+    if (card) card.classList.add("hidden");
+  }
+  window.closeLoanRepaymentsLedger = closeLoanRepaymentsLedger;
+
+  function refreshActiveRepaymentsLedger() {
+    if (repaymentsLedgerMode === "loan" && activeLedgerLoanId) {
+      loadLoanRepayments(1, true, activeLedgerLoanId);
+    } else {
+      loadLoanRepayments(1, true, "");
+    }
+  }
+  window.refreshActiveRepaymentsLedger = refreshActiveRepaymentsLedger;
+
+  function printActiveLoanLedgerStatement() {
+    if (activeLedgerLoanId && typeof openPrintLoanStatement === "function") {
+      openPrintLoanStatement(activeLedgerLoanId);
+    }
+  }
+  window.printActiveLoanLedgerStatement = printActiveLoanLedgerStatement;
 
   function changeRepPage(direction) {
     setRepaymentsPage(repPage + (Number(direction) || 0));
@@ -359,10 +530,19 @@
         const isReviewedByMe = Boolean(curEmail && reviewerEmail && (reviewerEmail === curEmail || reviewerEmail.indexOf(curEmail) !== -1));
 
         const printBtnHtml =
-          '<button type="button" onclick="openPrintLoanStatement(\'' +
+          '<button type="button" onclick="event.stopPropagation(); openPrintLoanStatement(\'' +
           escapeHtmlAttr(loan.id) +
           '\')" class="min-w-[32px] min-h-[32px] p-1.5 text-xs rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors inline-flex items-center justify-center shrink-0" title="Print Loan Statement & Amortization Schedule">' +
           '<i class="fas fa-print"></i>' +
+          '</button>';
+
+        const ledgerBtnHtml =
+          '<button type="button" onclick="event.stopPropagation(); openLoanIndividualLedger(\'' +
+          escapeHtmlAttr(loan.id) +
+          '\', \'' +
+          escapeHtmlAttr(loan.borrower) +
+          '\')" class="min-h-[32px] px-2 py-1 text-xs rounded-lg font-medium text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 transition-colors inline-flex items-center gap-1 shrink-0" title="View Repayment Ledger">' +
+          '<i class="fas fa-receipt text-[10px]"></i> <span>Ledger</span>' +
           '</button>';
 
         let actionsHtml = "";
@@ -370,20 +550,21 @@
           if (canReview) {
             actionsHtml =
               '<div class="flex items-center justify-center gap-1.5">' +
-              '<button type="button" onclick="openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'review\')" ' +
+              '<button type="button" onclick="event.stopPropagation(); openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'review\')" ' +
               'class="min-h-[32px] px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shadow-xs transition-colors inline-flex items-center gap-1" ' +
               'title="Review & Endorse Application">' +
               '<i class="fas fa-clipboard-check text-[10px]"></i> <span>Review</span>' +
               '</button>' +
-              '<button type="button" onclick="openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'reject\')" ' +
+              '<button type="button" onclick="event.stopPropagation(); openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'reject\')" ' +
               'class="min-h-[32px] px-2 py-1 text-xs rounded-lg font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors inline-flex items-center gap-1" ' +
               'title="Reject Application">' +
               '<i class="fas fa-xmark text-[10px]"></i> <span>Reject</span>' +
               '</button>' +
+              ledgerBtnHtml +
               printBtnHtml +
               '</div>';
           } else {
-            actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + printBtnHtml + '</div>';
+            actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + ledgerBtnHtml + printBtnHtml + '</div>';
           }
         } else if (isReviewed) {
           if (isReviewedByMe) {
@@ -392,56 +573,62 @@
               '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60" title="You reviewed this application. Dual-officer policy requires Treasurer authorization.">' +
               '<i class="fas fa-user-clock text-[10px]"></i> <span>Awaiting Treasurer Sign-off</span>' +
               '</span>' +
+              ledgerBtnHtml +
               printBtnHtml +
               '</div>';
           } else if (canDisburse) {
             actionsHtml =
               '<div class="flex items-center justify-center gap-1.5">' +
-              '<button type="button" onclick="openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'authorize\')" ' +
+              '<button type="button" onclick="event.stopPropagation(); openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'authorize\')" ' +
               'class="min-h-[32px] px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shadow-xs transition-colors inline-flex items-center gap-1" ' +
               'title="Authorize Disbursement">' +
               '<i class="fas fa-check-double text-[10px]"></i> <span>Authorize</span>' +
               '</button>' +
-              '<button type="button" onclick="openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'reject\')" ' +
+              '<button type="button" onclick="event.stopPropagation(); openGovReviewModal(\'' + escapeHtmlAttr(loan.id) + '\', \'reject\')" ' +
               'class="min-h-[32px] px-2 py-1 text-xs rounded-lg font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors inline-flex items-center gap-1" ' +
               'title="Reject Application">' +
               '<i class="fas fa-xmark text-[10px]"></i> <span>Reject</span>' +
               '</button>' +
+              ledgerBtnHtml +
               printBtnHtml +
               '</div>';
           } else {
-            actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + printBtnHtml + '</div>';
+            actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + ledgerBtnHtml + printBtnHtml + '</div>';
           }
         } else {
-          actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + printBtnHtml + '</div>';
+          actionsHtml = '<div class="flex items-center justify-center gap-1.5">' + ledgerBtnHtml + printBtnHtml + '</div>';
         }
 
         return (
-          '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">' +
+          '<tr class="cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors" onclick="openLoanIndividualLedger(\'' +
+          escapeHtmlAttr(loan.id) +
+          '\', \'' +
+          escapeHtmlAttr(loan.borrower) +
+          '\')" title="Click to view individual repayment ledger">' +
           '<td class="col-l-id px-4 py-3 text-xs font-mono text-slate-500 dark:text-slate-400">#' +
-          loan.id +
+          escapeLoanHtml(loan.id) +
           "</td>" +
           '<td class="col-l-borrower px-4 py-3 font-semibold text-xs text-slate-900 dark:text-white">' +
-          loan.borrower +
+          escapeLoanHtml(loan.borrower) +
           "</td>" +
           '<td class="col-l-reqdate px-4 py-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">' +
-          (loan.date || "—") +
+          escapeLoanHtml(loan.date || "—") +
           "</td>" +
           '<td class="col-l-appdate px-4 py-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">' +
-          (loan.approveddate || "—") +
+          escapeLoanHtml(loan.approveddate || "—") +
           "</td>" +
           '<td class="col-l-requested px-4 py-3 text-right font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300">' +
           formatMoney(loan.requested) +
           "</td>" +
           '<td class="col-l-repayment px-4 py-3 text-right font-mono tabular-nums text-xs text-slate-700 dark:text-slate-200" title="' +
-          repaymentTooltip +
+          escapeHtmlAttr(repaymentTooltip) +
           '">' +
           formatMoney(repaymentAmount) +
           "</td>" +
           '<td class="col-l-paid px-4 py-3 text-right font-mono tabular-nums text-xs text-slate-900 dark:text-white">' +
           formatMoney(loan.paid) +
           "</td>" +
-          '<td class="col-l-breakdown px-4 py-3 text-right text-xs" title="' + breakdownTooltip + '">' +
+          '<td class="col-l-breakdown px-4 py-3 text-right text-xs" title="' + escapeHtmlAttr(breakdownTooltip) + '">' +
           breakdownHtml +
           "</td>" +
           '<td class="col-l-balance px-4 py-3 text-right font-mono tabular-nums text-xs ' + balClass + '">' +
@@ -1786,24 +1973,53 @@
 
   let activeBorrowerLoans = [];
 
+  function setPayLoanSelectState_(labelText, value, menuHtml, onSelect) {
+    const wrapper = document.getElementById("select-plloan-wrapper");
+    const input = document.getElementById("pl-loan-id");
+    const menu = document.getElementById("pl-loan-menu");
+    const triggerLabel = wrapper ? wrapper.querySelector(".shadcn-select-label") : null;
+    if (input) input.value = value || "";
+    if (triggerLabel) triggerLabel.textContent = labelText || "-- Choose Loan --";
+    if (menu) {
+      menu.innerHTML = menuHtml || "";
+      menu.classList.add("hidden");
+      if (typeof onSelect === "function") {
+        menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (item) {
+          item.addEventListener("click", function () {
+            const val = this.getAttribute("data-value") || "";
+            const lbl = this.getAttribute("data-label") || this.innerText;
+            if (input) input.value = val;
+            if (triggerLabel) triggerLabel.textContent = lbl;
+            menu.querySelectorAll(".shadcn-dropdown-item").forEach(function (el) {
+              el.classList.toggle("selected", el === item);
+            });
+            menu.classList.add("hidden");
+            if (wrapper) wrapper.classList.remove("open");
+            onSelect(val);
+          });
+        });
+      }
+    }
+  }
+
   function fetchActiveLoansForBorrower(name, id) {
     const loanWrapper = document.getElementById("pl-loan-select-wrapper");
-    const loanSelect = document.getElementById("pl-loan-id");
+    const trigger = document.getElementById("pl-loan-trigger");
     const badge = document.getElementById("pl-loan-count-badge");
     const card = document.getElementById("pl-loan-details-card");
-    if (!loanWrapper || !loanSelect) return;
+    if (!loanWrapper) return;
 
-    loanSelect.innerHTML = '<option value="">Loading active loans...</option>';
-    loanSelect.disabled = true;
+    setPayLoanSelectState_("Loading active loans...", "", "");
+    if (trigger) trigger.disabled = true;
     loanWrapper.classList.remove("hidden");
     if (badge) badge.innerText = "fetching...";
     if (card) card.classList.add("hidden");
 
     google.script.run
       .withSuccessHandler(function (res) {
-        loanSelect.disabled = false;
+        if (trigger) trigger.disabled = false;
         if (!res || !res.success || !res.loans || !res.loans.length) {
-          loanSelect.innerHTML = '<option value="">No active loans found for this member</option>';
+          setPayLoanSelectState_("No active loans found for this member", "", "");
           if (badge) badge.innerText = "0 loans";
           activeBorrowerLoans = [];
           return;
@@ -1812,23 +2028,30 @@
         activeBorrowerLoans = res.loans;
         if (badge) badge.innerText = res.loans.length + (res.loans.length === 1 ? " loan" : " loans");
 
+        const itemsHtml = res.loans.map(function (l, idx) {
+          const lbl = "#" + l.loanId + " — Bal: " + formatMoney(l.balance);
+          const selCls = (res.loans.length === 1 && idx === 0) ? " selected" : "";
+          return '<div class="shadcn-dropdown-item' + selCls + '" data-value="' + escapeHtmlAttr(l.loanId) + '" data-label="' + escapeHtmlAttr(lbl) + '">' +
+            '<span class="item-text">#' + escapeHtmlAttr(l.loanId) + ' (' + escapeHtmlAttr(l.status || "Active") + ')</span>' +
+            '<span class="item-id font-mono">' + formatMoney(l.balance) + '</span>' +
+          '</div>';
+        }).join("");
+
         if (res.loans.length === 1) {
           // Exactly 1 loan: Auto-select by default
           const single = res.loans[0];
-          loanSelect.innerHTML = '<option value="' + single.loanId + '" selected>#' + single.loanId + ' (Bal: ' + formatMoney(single.balance) + ')</option>';
+          const lbl = "#" + single.loanId + " — Bal: " + formatMoney(single.balance);
+          setPayLoanSelectState_(lbl, single.loanId, itemsHtml, updateLoanDetailsCard);
           updateLoanDetailsCard(single.loanId);
         } else {
           // More than 1 loan: Let the user select
-          loanSelect.innerHTML = '<option value="">-- Select from ' + res.loans.length + ' active loans --</option>' +
-            res.loans.map(function(l) {
-              return '<option value="' + l.loanId + '">#' + l.loanId + ' — Outstanding: ' + formatMoney(l.balance) + ' (' + l.status + ')</option>';
-            }).join("");
+          setPayLoanSelectState_("-- Select from " + res.loans.length + " active loans --", "", itemsHtml, updateLoanDetailsCard);
           if (card) card.classList.add("hidden");
         }
       })
-      .withFailureHandler(function (err) {
-        loanSelect.disabled = false;
-        loanSelect.innerHTML = '<option value="">Failed to load loans</option>';
+      .withFailureHandler(function () {
+        if (trigger) trigger.disabled = false;
+        setPayLoanSelectState_("Failed to load loans", "", "");
         if (badge) badge.innerText = "error";
       })
       .getMemberActiveLoans(id, name);
@@ -1874,6 +2097,123 @@
     return String(str || "").replace(/'/g, "\\'").replace(/"/g, '&quot;');
   }
 
+  let payLoanSmsExpanded = false;
+  function togglePayLoanSmsBox(forceOpen) {
+    payLoanSmsExpanded = typeof forceOpen === "boolean" ? forceOpen : !payLoanSmsExpanded;
+    const body = document.getElementById("pl-sms-body");
+    const chevron = document.getElementById("pl-sms-chevron");
+    if (body) body.classList.toggle("hidden", !payLoanSmsExpanded);
+    if (chevron) chevron.classList.toggle("rotate-180", payLoanSmsExpanded);
+  }
+
+  function clearPayLoanSmsBox() {
+    const input = document.getElementById("pl-sms-input");
+    const status = document.getElementById("pl-sms-status");
+    if (input) input.value = "";
+    if (status) {
+      status.classList.add("hidden");
+      status.innerHTML = "";
+    }
+  }
+
+  function updatePayLoanTidRequiredHint() {
+    const mode = document.getElementById("pl-mode") ? document.getElementById("pl-mode").value : "";
+    const hint = document.getElementById("pl-tid-req-hint");
+    if (!hint) return;
+    const isCashOrOffset = mode.toLowerCase() === "cash" || mode.toLowerCase().indexOf("offset") !== -1;
+    hint.classList.toggle("hidden", isCashOrOffset);
+  }
+
+  function onPayLoanSmsInput() {
+    const input = document.getElementById("pl-sms-input");
+    const statusEl = document.getElementById("pl-sms-status");
+    if (!input || !statusEl) return;
+
+    const raw = input.value.trim();
+    if (!raw) {
+      statusEl.classList.add("hidden");
+      return;
+    }
+
+    const parsed = typeof parseMpesaSmsText_ === "function" ? parseMpesaSmsText_(raw) : { valid: false };
+    if (!parsed.valid) {
+      statusEl.className = "rounded-lg px-2.5 py-1.5 text-[11px] bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300";
+      statusEl.innerText = "Could not detect a valid M-Pesa confirmation SMS. Please verify or enter fields manually.";
+      statusEl.classList.remove("hidden");
+      return;
+    }
+
+    if (parsed.tid) {
+      const tidEl = document.getElementById("pl-tid");
+      if (tidEl) tidEl.value = parsed.tid;
+    }
+    if (parsed.amount !== null) {
+      const amtEl = document.getElementById("pl-amount");
+      if (amtEl) amtEl.value = parsed.amount.toFixed(2);
+    }
+    if (parsed.isoDate) {
+      const dateEl = document.getElementById("pl-date");
+      if (dateEl) {
+        if (dateEl._flatpickr) dateEl._flatpickr.setDate(parsed.isoDate, true);
+        else dateEl.value = parsed.isoDate;
+      }
+    }
+    if (parsed.suggestedChannel && typeof setShadcnSelectValue === "function") {
+      setShadcnSelectValue("select-plmode-wrapper", parsed.suggestedChannel);
+      updatePayLoanTidRequiredHint();
+    }
+
+    const parts = [];
+    if (parsed.tid) parts.push("Ref: " + parsed.tid);
+    if (parsed.amount !== null) parts.push("KSh " + parsed.amount.toLocaleString());
+    if (parsed.prettyDate) parts.push(parsed.prettyDate);
+    statusEl.className = "rounded-lg px-2.5 py-1.5 text-[11px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-1.5";
+    statusEl.innerText = "Extracted: " + parts.join(" • ") + (parsed.recipient ? " (To: " + parsed.recipient + ")" : "");
+    statusEl.classList.remove("hidden");
+  }
+
+  function validatePayLoanForm_() {
+    const borrower = document.getElementById("pl-member") ? document.getElementById("pl-member").value.trim() : "";
+    const memberId = document.getElementById("pl-member-id") ? document.getElementById("pl-member-id").value.trim() : "";
+    const loanId = document.getElementById("pl-loan-id") ? document.getElementById("pl-loan-id").value.trim() : "";
+    const dateVal = document.getElementById("pl-date") ? document.getElementById("pl-date").value.trim() : "";
+    const amountVal = parseFloat(document.getElementById("pl-amount") ? document.getElementById("pl-amount").value : "0");
+    const modeVal = document.getElementById("pl-mode") ? document.getElementById("pl-mode").value.trim() : "";
+    const tidVal = document.getElementById("pl-tid") ? document.getElementById("pl-tid").value.trim() : "";
+
+    if (!borrower && !memberId) {
+      return { valid: false, focusId: "pl-member-search", error: "Please select a borrower from the dropdown list." };
+    }
+    if (!loanId) {
+      return { valid: false, focusId: "pl-loan-id", error: "Please select the target Loan Facility." };
+    }
+    if (!dateVal) {
+      return { valid: false, focusId: "pl-date", error: "Please enter a valid transaction date." };
+    }
+    if (!isFinite(amountVal) || amountVal <= 0) {
+      return { valid: false, focusId: "pl-amount", error: "Repayment amount must be greater than zero." };
+    }
+    if (!modeVal) {
+      return { valid: false, error: "Please select a Deposit Channel." };
+    }
+    const isCashOrOffset = modeVal.toLowerCase() === "cash" || modeVal.toLowerCase().indexOf("offset") !== -1;
+    if (!isCashOrOffset && !tidVal) {
+      return { valid: false, focusId: "pl-tid", error: "Reference / Receipt No. is required for " + modeVal + "." };
+    }
+    return {
+      valid: true,
+      payload: {
+        borrower: borrower,
+        memberId: memberId,
+        loanId: loanId,
+        date: dateVal,
+        amount: amountVal,
+        mode: modeVal,
+        tid: tidVal,
+      },
+    };
+  }
+
   function openPayLoanModal() {
     if (!window.APP_PERMS || !window.APP_PERMS.loanPayment) {
       showNotification("You do not have permission to record loan payments.", "warning");
@@ -1891,14 +2231,11 @@
     if (hiddenMid) hiddenMid.value = "";
     if (loanWrapper) loanWrapper.classList.add("hidden");
     if (card) card.classList.add("hidden");
-    if (loanSelect) {
-      loanSelect.innerHTML = '<option value="">-- Choose Loan --</option>';
-      loanSelect.onchange = function() {
-        updateLoanDetailsCard(this.value);
-      };
-    }
+    setPayLoanSelectState_("-- Choose Loan --", "", "");
     activeBorrowerLoans = [];
     document.getElementById("payLoanForm").reset();
+    clearPayLoanSmsBox();
+    togglePayLoanSmsBox(false);
 
     const plDatePicker = document.getElementById("pl-date") ? document.getElementById("pl-date")._flatpickr : null;
     if (plDatePicker) plDatePicker.setDate(new Date());
@@ -1906,6 +2243,18 @@
     const plTidInput = document.getElementById("pl-tid");
     if (plTidInput) plTidInput.value = "";
     setShadcnSelectValue("select-plmode-wrapper", "Equity Bank");
+    updatePayLoanTidRequiredHint();
+
+    const plModeWrapper = document.getElementById("select-plmode-wrapper");
+    if (plModeWrapper && plModeWrapper.dataset.plmodeBound !== "true") {
+      plModeWrapper.dataset.plmodeBound = "true";
+      const items = plModeWrapper.querySelectorAll(".shadcn-dropdown-item");
+      items.forEach(function(item) {
+        item.addEventListener("click", function() {
+          setTimeout(updatePayLoanTidRequiredHint, 0);
+        });
+      });
+    }
 
     if (typeof ensureMembersLoaded === "function") {
       ensureMembersLoaded().catch(function () {});
@@ -1915,6 +2264,7 @@
   }
 
   function closePayLoanModal() {
+    clearPayLoanSmsBox();
     document.getElementById("payLoanModal").classList.add("hidden");
   }
 
@@ -1924,6 +2274,17 @@
       showNotification("You do not have permission to record loan payments.", "warning");
       return;
     }
+    const check = validatePayLoanForm_();
+    if (!check.valid) {
+      showNotification(check.error, "warning");
+      if (check.focusId) {
+        const el = document.getElementById(check.focusId);
+        if (el && typeof el.focus === "function") el.focus();
+      }
+      return;
+    }
+
+    clearPayLoanSmsBox();
     const btn = e.submitter || document.getElementById("pl-submit-btn");
     if (btn) {
       btn.disabled = true;
@@ -1960,15 +2321,7 @@
         }
         handleErr(err);
       })
-      .processLoanPayment({
-        borrower: document.getElementById("pl-member") ? document.getElementById("pl-member").value : "",
-        memberId: document.getElementById("pl-member-id") ? document.getElementById("pl-member-id").value : "",
-        loanId: document.getElementById("pl-loan-id") ? document.getElementById("pl-loan-id").value : "",
-        date: document.getElementById("pl-date") ? document.getElementById("pl-date").value : "",
-        amount: document.getElementById("pl-amount").value,
-        mode: document.getElementById("pl-mode").value,
-        tid: document.getElementById("pl-tid") ? document.getElementById("pl-tid").value.trim() : "",
-      });
+      .processLoanPayment(check.payload);
   });
 
   /* ------------------------------------------------------------------ *

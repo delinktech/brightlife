@@ -35,7 +35,8 @@ function normalizeKenyanPhoneClient_(phone) {
   if (clean.startsWith("+")) clean = clean.substring(1);
   if (clean.startsWith("0")) clean = "254" + clean.substring(1);
   if (clean.length === 9 && (clean.startsWith("7") || clean.startsWith("1"))) clean = "254" + clean;
-  return /^254[17]\d{8}$/.test(clean) ? clean : "";
+  if (/^254[17]\d{8}$/.test(clean)) return clean;
+  return /^[1-9]\d{7,14}$/.test(clean) ? clean : "";
 }
 
 function formatIsoDateLocal_(d) {
@@ -738,21 +739,30 @@ function buildDirectWhatsAppUrl_(m) {
   const memberLine = memberId ? (rawName + " (" + memberId + ")") : rawName;
   const period = statementsState.selectedPeriodLabel || statementsState.selectedMonthKey || "Current Period";
   const dateStr = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
+  const dashboardUrl =
+    (typeof commSettingsState !== "undefined" && commSettingsState.settings && commSettingsState.settings.dashboardUrl)
+      ? String(commSettingsState.settings.dashboardUrl).trim()
+      : "";
   const lines = [
-    "📊 *BRIGHTLIFE SHG - MONTHLY STATEMENT* 📊",
-    "────────────────────────────",
-    "📅 *Period:* " + period,
-    "👤 *Member:* " + memberLine,
-    "────────────────────────────",
-    "💰 *SAVINGS OVERVIEW:*",
-    "• Closing Total Savings: " + formatKshStmtExact_(m.savings),
+    "*BRIGHTLIFE SHG - MONTHLY STATEMENT*",
+    "----------------------------",
+    "*Period:* " + period,
+    "*Member:* " + memberLine,
+    "----------------------------",
+    "*SAVINGS OVERVIEW:*",
+    "- Closing Total Savings: " + formatKshStmtExact_(m.savings),
     "",
-    "📋 *LOAN OVERVIEW:*",
-    "• Outstanding Loan Balance: " + formatKshStmtExact_(m.loanBalance),
-    "────────────────────────────",
-    "_For any balance questions, contact the Treasurer._",
-    "_Brightlife SHG Treasury • " + dateStr + "_"
+    "*LOAN OVERVIEW:*",
+    "- Outstanding Loan Balance: " + formatKshStmtExact_(m.loanBalance),
+    "----------------------------"
   ];
+  if (dashboardUrl) {
+    lines.push("*Live Dashboard:* " + dashboardUrl);
+  }
+  lines.push(
+    "_For any balance questions, contact the Treasurer._",
+    "_Brightlife SHG Treasury - " + dateStr + "_"
+  );
   const url = "https://wa.me/" + encodeURIComponent(digits) + "?text=" + encodeURIComponent(lines.join("\n"));
   return isValidWhatsAppUrl_(url) ? url : "";
 }

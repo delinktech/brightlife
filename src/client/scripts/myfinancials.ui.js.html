@@ -1,4 +1,10 @@
 <script>
+  const PF_PAGE_SIZE = 6;
+  let pfContribPage = 1;
+  let pfRepaymentPage = 1;
+  let pfAllContribs = [];
+  let pfAllRepayments = [];
+
   function escapePfHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -366,27 +372,14 @@
 
     renderPersonalVisualizations(data);
 
-    // Contributions List
-    const cTbody = document.getElementById("pf-contrib-tbody");
-    const contribs = data.contributions || [];
-    document.getElementById("pf-contrib-count").textContent = contribs.length + " entries";
-
-    if (contribs.length === 0) {
-      cTbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-slate-500 dark:text-slate-400">No contribution records found.</td></tr>';
-    } else {
-      cTbody.innerHTML = contribs
-        .map(function (c) {
-          return (
-            '<tr class="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">' +
-            '<td class="py-2.5 font-mono tabular-nums font-medium text-slate-600 dark:text-slate-400">' + (c.date || "—") + '</td>' +
-            '<td class="py-2.5 text-slate-600 dark:text-slate-300">' + (c.type || "Monthly Contribution") + '</td>' +
-            '<td class="py-2.5"><span class="px-2 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + (c.mode || "Cash") + '</span></td>' +
-            '<td class="py-2.5 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white">' + (c.amountFormatted || "KES 0") + '</td>' +
-            '</tr>'
-          );
-        })
-        .join("");
+    // Contributions List (Paginated: 6 per page)
+    pfAllContribs = data.contributions || [];
+    pfContribPage = 1;
+    const contribCountEl = document.getElementById("pf-contrib-count");
+    if (contribCountEl) {
+      contribCountEl.textContent = pfAllContribs.length + " entries";
     }
+    renderPfContributionsPage(1);
 
     // Loans List
     const lTbody = document.getElementById("pf-loans-tbody");
@@ -436,13 +429,13 @@
         .join("");
     }
 
-    // Loan Repayments List
+    // Loan Repayments List (Paginated: 6 per page)
     const repCard = document.getElementById("pf-loan-repayments-card");
-    const repTbody = document.getElementById("pf-loan-repayments-tbody");
     const repCountEl = document.getElementById("pf-loan-repayment-count");
-    const repayments = data.loanRepayments || [];
+    pfAllRepayments = data.loanRepayments || [];
+    pfRepaymentPage = 1;
     const hasLoans = Boolean(data.hasLoans || (loans && loans.length > 0));
-    const hasRepayments = repayments.length > 0;
+    const hasRepayments = pfAllRepayments.length > 0;
     const showRepaymentsSection = hasLoans || hasRepayments;
 
     if (repCard) {
@@ -454,14 +447,87 @@
     }
 
     if (repCountEl) {
-      repCountEl.textContent = repayments.length + (repayments.length === 1 ? " payment" : " payments");
+      repCountEl.textContent = pfAllRepayments.length + (pfAllRepayments.length === 1 ? " payment" : " payments");
     }
 
+    renderPfLoanRepaymentsPage(1);
+  }
+
+  function updatePfPaginationFooter_(footerId, infoId, prevId, nextId, total, currentPage) {
+    const footerEl = document.getElementById(footerId);
+    const infoEl = document.getElementById(infoId);
+    const prevBtn = document.getElementById(prevId);
+    const nextBtn = document.getElementById(nextId);
+
+    if (!footerEl) return;
+
+    if (total <= PF_PAGE_SIZE) {
+      footerEl.classList.add("hidden");
+      return;
+    }
+
+    const totalPages = Math.ceil(total / PF_PAGE_SIZE);
+    const startNum = (currentPage - 1) * PF_PAGE_SIZE + 1;
+    const endNum = Math.min(currentPage * PF_PAGE_SIZE, total);
+
+    footerEl.classList.remove("hidden");
+    if (infoEl) {
+      infoEl.textContent = "Showing " + startNum + "–" + endNum + " of " + total;
+    }
+    if (prevBtn) prevBtn.disabled = currentPage <= 1;
+    if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+  }
+
+  function renderPfContributionsPage(page) {
+    const cTbody = document.getElementById("pf-contrib-tbody");
+    const total = pfAllContribs.length;
+    const totalPages = Math.max(1, Math.ceil(total / PF_PAGE_SIZE));
+    pfContribPage = Math.max(1, Math.min(Number(page) || 1, totalPages));
+
+    if (cTbody) {
+      if (total === 0) {
+        cTbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-slate-500 dark:text-slate-400">No contribution records found.</td></tr>';
+      } else {
+        const startIdx = (pfContribPage - 1) * PF_PAGE_SIZE;
+        const pageItems = pfAllContribs.slice(startIdx, startIdx + PF_PAGE_SIZE);
+        cTbody.innerHTML = pageItems
+          .map(function (c) {
+            return (
+              '<tr class="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">' +
+              '<td class="py-2.5 font-mono tabular-nums font-medium text-slate-600 dark:text-slate-400">' + (c.date || "—") + '</td>' +
+              '<td class="py-2.5 text-slate-600 dark:text-slate-300">' + (c.type || "Monthly Contribution") + '</td>' +
+              '<td class="py-2.5"><span class="px-2 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + (c.mode || "Cash") + '</span></td>' +
+              '<td class="py-2.5 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white">' + (c.amountFormatted || "KES 0") + '</td>' +
+              '</tr>'
+            );
+          })
+          .join("");
+      }
+    }
+
+    updatePfPaginationFooter_(
+      "pf-contrib-pagination",
+      "pf-contrib-page-info",
+      "pf-contrib-prev",
+      "pf-contrib-next",
+      total,
+      pfContribPage
+    );
+  }
+
+  function renderPfLoanRepaymentsPage(page) {
+    const repTbody = document.getElementById("pf-loan-repayments-tbody");
+    const total = pfAllRepayments.length;
+    const totalPages = Math.max(1, Math.ceil(total / PF_PAGE_SIZE));
+    pfRepaymentPage = Math.max(1, Math.min(Number(page) || 1, totalPages));
+
     if (repTbody) {
-      if (repayments.length === 0) {
+      if (total === 0) {
         repTbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500 dark:text-slate-400">No loan repayments recorded yet.</td></tr>';
       } else {
-        repTbody.innerHTML = repayments
+        const startIdx = (pfRepaymentPage - 1) * PF_PAGE_SIZE;
+        const pageItems = pfAllRepayments.slice(startIdx, startIdx + PF_PAGE_SIZE);
+        repTbody.innerHTML = pageItems
           .map(function (r) {
             const statusPill = typeof renderStatusPill === "function"
               ? renderStatusPill(r.status || "Approved")
@@ -487,5 +553,22 @@
           .join("");
       }
     }
+
+    updatePfPaginationFooter_(
+      "pf-loan-repayments-pagination",
+      "pf-loan-repayments-page-info",
+      "pf-loan-repayments-prev",
+      "pf-loan-repayments-next",
+      total,
+      pfRepaymentPage
+    );
   }
+
+  window.changePfContribPage = function (delta) {
+    renderPfContributionsPage(pfContribPage + (Number(delta) || 0));
+  };
+
+  window.changePfRepaymentPage = function (delta) {
+    renderPfLoanRepaymentsPage(pfRepaymentPage + (Number(delta) || 0));
+  };
 </script>

@@ -7,7 +7,7 @@
 (function (window) {
   "use strict";
 
-  const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbx4NBY3rdhsCAJljxlTw3dQRGpxXTHOXUWLnaJzoscRLJWWo-uPoX4J-S75HtLFB0wRCA/exec";
+  const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbwfY_tQZh9aLTh2Qjq_zNpaRZTc7-WqMgj-KRhH91997dwdai2DpRcAO7csJQJxb7I/exec";
   const TOKEN_STORAGE_KEY = "bl_gauth_id_token";
   const USER_STORAGE_KEY = "bl_gauth_profile";
   const API_URL_KEY = "bl_api_endpoint_override";
@@ -68,6 +68,7 @@
           localStorage.setItem(TOKEN_STORAGE_KEY, cleanToken);
         }
       } catch (e) {}
+      this.notifyTokenUpdated(cleanToken);
     },
 
     /**
@@ -108,12 +109,126 @@
 
     /**
      * Checks if a valid, unexpired token exists in storage.
+     * @param {number} [bufferSec=30] Safety buffer in seconds before expiry.
      */
-    hasActiveSession: function () {
+    hasActiveSession: function (bufferSec) {
+      const buffer = (typeof bufferSec === "number" && !isNaN(bufferSec)) ? bufferSec : 30;
       const claims = this.getDecodedToken();
       if (!claims || !claims.exp) return false;
       const nowSec = Math.floor(Date.now() / 1000);
-      return claims.exp > (nowSec + 30); // 30s buffer
+      return claims.exp > (nowSec + buffer);
+    },
+
+    _refreshPromise: null,
+    _tokenUpdatedListeners: [],
+
+    /**
+     * Notifies any pending silent refresh that a fresh token has been stored.
+     */
+    notifyTokenUpdated: function (token) {
+      const listeners = this._tokenUpdatedListeners.slice();
+      for (let i = 0; i < listeners.length; i++) {
+        try {
+          listeners[i](token);
+        } catch (e) {}
+      }
+    },
+
+    /**
+     * Attempts a single-flight silent Google One Tap token renewal.
+     * Resolves true if a valid unexpired token is stored, false otherwise.
+     */
+    refreshTokenSilently: function () {
+      if (this._refreshPromise) {
+        return this._refreshPromise;
+      }
+
+      if (
+        typeof google === "undefined" ||
+        !google.accounts ||
+        !google.accounts.id ||
+        typeof google.accounts.id.prompt !== "function"
+      ) {
+        return Promise.resolve(false);
+      }
+
+      const self = this;
+      let settled = false;
+
+      const promise = new Promise(function (resolve) {
+        let timeoutId = null;
+        let pollId = null;
+
+        function onTokenUpdated() {
+          if (self.hasActiveSession(30)) {
+            finish(true);
+          }
+        }
+
+        function finish(result) {
+          if (settled) return;
+          settled = true;
+          if (timeoutId !== null) clearTimeout(timeoutId);
+          if (pollId !== null) clearInterval(pollId);
+          const idx = self._tokenUpdatedListeners.indexOf(onTokenUpdated);
+          if (idx !== -1) {
+            self._tokenUpdatedListeners.splice(idx, 1);
+          }
+          resolve(Boolean(result));
+        }
+
+        self._tokenUpdatedListeners.push(onTokenUpdated);
+
+        // 4-second safety timeout
+        timeoutId = setTimeout(function () {
+          finish(self.hasActiveSession(30));
+        }, 4000);
+
+        // Poll briefly in case storage is updated without calling notifyTokenUpdated
+        pollId = setInterval(function () {
+          if (self.hasActiveSession(30)) {
+            finish(true);
+          }
+        }, 50);
+
+        try {
+          google.accounts.id.prompt(function (notification) {
+            if (
+              notification &&
+              ((typeof notification.isNotDisplayed === "function" && notification.isNotDisplayed()) ||
+               (typeof notification.isSkippedMoment === "function" && notification.isSkippedMoment()) ||
+               (typeof notification.isDismissedMoment === "function" && notification.isDismissedMoment()))
+            ) {
+              finish(false);
+            }
+          });
+        } catch (err) {
+          finish(false);
+        }
+      });
+
+      if (!settled) {
+        this._refreshPromise = promise;
+        promise.then(function () {
+          if (self._refreshPromise === promise) {
+            self._refreshPromise = null;
+          }
+        });
+      }
+
+      return promise;
+    },
+
+    /**
+     * Clears expired session state and invokes the UI session-expired hook if registered.
+     */
+    handleAuthExpiry_: function (message) {
+      this.clearSession();
+      if (typeof window.onApiSessionExpired === "function") {
+        window.onApiSessionExpired(
+          message || "Your 1-hour Google session expired. Please sign in again."
+        );
+      }
     },
 
     /**
@@ -123,6 +238,16 @@
     request: async function (action, payload) {
       if (!action || typeof action !== "string") {
         throw new Error("ApiClient: action must be a valid string");
+      }
+
+      // Proactive expiry check + single-flight silent renewal before sending RPC
+      if (!this.hasActiveSession(120)) {
+        await this.refreshTokenSilently();
+        if (!this.hasActiveSession(15)) {
+          const expiredMsg = "Your 1-hour Google session expired. Please sign in again.";
+          this.handleAuthExpiry_(expiredMsg);
+          throw new Error(expiredMsg);
+        }
       }
 
       const url = this.getApiUrl();
@@ -151,6 +276,9 @@
         const data = await response.json();
         if (!data || data.success === false) {
           const errMsg = data && data.error ? data.error : ("Action failed: " + action);
+          if (/Authentication failed|token verification failed|expired|invalid.*token/i.test(errMsg)) {
+            this.handleAuthExpiry_("Your Google session expired. Please sign in again.");
+          }
           throw new Error(errMsg);
         }
 
@@ -195,6 +323,10 @@
         case "getBorrowerLoanEligibility":
         case "getEligibleGuarantors":
           payload = { borrowerId: a[0] };
+          break;
+
+        case "getMemberActiveLoans":
+          payload = { memberId: a[0] || "", memberName: a[1] || "" };
           break;
 
         case "endorseLoan":
