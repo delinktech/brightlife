@@ -168,4 +168,32 @@ check("4. updateLoanRepaymentStatus syncs Contributions using 'Transaction Type'
   assert.strictEqual(contribSheet._data[1][5], "old@example.com");
 });
 
+check("5. updateLoanRepaymentStatus updates Balance Remaining on Loan Repayments row to post-approval balance", () => {
+  const repSheet = makeSheet([
+    ["Payment ID", "Loan ID", "Member ID", "Transaction ID", "Total Paid", "Balance Remaining", "Status", "Verified By"],
+    ["PAY-1", "LN-1", "M002", "TX-1", 200, 1000, "Approved", "old@example.com"],
+    ["PAY-2", "LN-1", "M002", "TX-2", 300, 800, "Pending", ""],
+  ]);
+  const loansSheet = makeSheet([
+    ["Loan ID", "Total Paid", "Repayment Amount", "Requested Amount", "Interest", "Transaction Fee", "Balance", "Status", "Principal Paid", "Interest Paid", "Fee Paid"],
+    ["LN-1", 200, 1000, 900, 80, 20, 800, "Active", 100, 80, 20],
+  ]);
+  const contribSheet = makeSheet([
+    ["Transaction ID", "Member ID", "Transaction Type", "Amount", "Status", "Verified By"],
+    ["TX-2", "M002", "Loan Repayment", 300, "Pending", ""],
+  ]);
+  const sb = createSandbox({
+    "Loan Repayments": repSheet,
+    Loans: loansSheet,
+    Contributions: contribSheet,
+  });
+  const res = sb.updateLoanRepaymentStatus({ paymentId: "PAY-2", status: "Approved", skipReceipt: true });
+  assert.strictEqual(res.success, true);
+  // repAmount (1000) - (curPaid (200) + paymentAmount (300)) = 500
+  assert.strictEqual(repSheet._data[2][5], 500);
+  assert.strictEqual(repSheet._data[2][6], "Approved");
+  assert.strictEqual(loansSheet._data[1][1], 500);
+  assert.strictEqual(loansSheet._data[1][6], 500);
+});
+
 console.log(`\nSummary: ${passed}/${total} checks passed.`);

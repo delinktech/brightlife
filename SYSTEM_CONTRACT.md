@@ -14,7 +14,7 @@
 
 ## 2. Workbook & Tab Schema (`@ledger`)
 - **Production / WIP Workbook ID:** `18zbE2MS........bu_0` *(Masked)*
-- **Legacy Workbook ID:** Pending legacy workbook ingestion *(Read-Only for `@migrator`)*
+- **Legacy Workbook ID:** `1voDH4-O........QydY` *(Masked — Read-Only for `@migrator`)*
 
 ### 2.0 Permanent Workbook Design & Governance Standards
 All agents (`@ledger`, `@fixer`, `@migrator`, `@analyst`, `@shipper`) MUST enforce these permanent workbook rules across every tab and column:
@@ -45,21 +45,31 @@ Any deposit, payment, or reconciliation record must strictly match one of the 5 
 5. `Refund / Expense Offset` *(Non-cash operational offsets)*
 
 ### Core Table Schemas & Headers
-* **`Members`**: `Member ID | First Name | Middle Name | Last Name | Full Name [CALC] | National Id | Gender | Date of Birth | Phone Number | Email | Registration Date | Status | Total Savings [CALC] | Current Loan Balance [CALC] | Guaranteed Amount [CALC] | Max Loan Eligibility [CALC] | Available to Guarantee [CALC]`
-* **`Contributions`**: `Date | Member ID | Member Name [LOOKUP] | Amount | Deposit Channel | Transaction ID | Type | Status | Verified By`
-* **`Loans`**: `Loan ID | Request Date | Approved Date | Member ID | Borrower Name [LOOKUP] | Requested Amount | Interest | Transaction Fee | Repayment Amount [CALC] | Total Paid [CALC] | Principal Paid [CALC] | Interest Paid [CALC] | Fee Paid [CALC] | Balance [CALC] | Status | Borrower’s Own Savings [CALC] | Total Guaranteed [CALC] | Shortfall Amount [CALC]`
-* **`Loan Repayments`**: `Payment ID | Loan ID | Payment Date | Member ID | Borrower Name [LOOKUP] | Total Paid | Principal Paid | Interest Paid | Fee Paid | Deposit Channel | Transaction ID | Balance Remaining | Status | Verified By`
-* **`Guarantors`**: `Loan ID | Member ID | Guarantor Name [LOOKUP] | Guaranteed Amount | Loan Status [LOOKUP] | Guarantor’s Savings Balance [LOOKUP] | Guarantor Eligibility [CALC]`
-* **`Investments`** *(Tier 1 Master Catalog - Instruments & Shares)*: `Investment ID | Name | Start Date | Money Invested [CALC] | Revenue [CALC] | ROI Amount [CALC] | ROI % [CALC] | Status | Asset Class | Institution | Ticker | Units Held | Unit Cost | Current Price | Last Valued | Carrying Value [CALC]`
-* **`Investment Projects`** *(Tier 2 Master Catalog - Tangible & Agribusiness)*: `Project ID | Project Name | Category | Linked Investment ID | Start Date | Operating Capacity | Capacity Unit | Lead Member | Approved Budget | Status | Notes | Created At | Capital Deployed [CALC] | Cumulative Revenue [CALC] | Cumulative OpEx [CALC] | Carrying Value [CALC]`
-* **`Investment Cashflows`** *(Tier 3 Unified Transactional Ledger — replaces `InvestmentLedger`)*: `Transaction ID | Date | Entity Type | Entity ID | Flow Type | Category | Description | Amount | Transaction Fee | Payment Channel | Reference | Recorded By | Recorded At`
-* **`Accounts`**: `Org. Name | Acc. Number | Payment Mode | Paybill | Inflows [CALC] | Outflows [CALC] | System Balance [CALC] | Statement Balance | Balance Date | Variance [CALC] | Reconciliation Status [CALC] | Notes` *(Equity Bank Acc. Number: `0020164001424`)*
-* **`Summary KPIs`** *(Materialized O(1) Cache)*: `Metric Key | Value | Formula Basis & Description`
-* **`Constants`** *(Single Unified Native Table — Title Case with Single Spaces)*: `Gender | Membership Status | Deposit Channel | Transaction Type | Contribution Status | Loans Statuses | Investment Statuses | Ledger Types | Ledger Categories | Roles | Member Selector | Asset Classes | Project Categories | Statutory Thresholds | Threshold Value | Notification Setting Parameter | Setting Value`
-* **`Equity Statement`** *(Single Canonical Equity Bank Statement Table — `SHEETS.EQUITY_STATEMENT`)*: `Statement Date | Account Name | Account Number | Opening Balance | Money In (Deposits) | Money Out (Withdrawals) | Net Change | Closing Balance | Statement Ref | Notes / Breakdown` *(Named Range: `EquityStatement_ClosingBalance`)*
-* **`CIC Statement`** *(Single Canonical MMF Statement Table — replaces `CIC Transactions` and legacy `Fund Statements`)*: `Statement Date | Fund Channel | Opening Balance | Purchases / Deposits | Gross Interest | Withholding Tax | Net Yield | Withdrawals | Closing Balance | Statement Ref`
-* **`Roles`**: `Email | Role | Permissions | Status`
-* **`Audit Log`** *(Cryptographic Tamper-Evident Ledger — Task SEC-1)*: `Timestamp | Actor Email | Action | Entity | Entity ID | Summary | Details | Previous Hash | Entry Hash` *(Secured by SHA-256 rolling hash chain anchored from `GENESIS_HASH` with `AUDIT_LOG_CHECKPOINT_HASH` archival bridge)*
+* **`Members`** *(17 cols)*: `Member ID | First Name | Middle Name | Last Name | Gender | National Id | Date of Birth | Registration Date | Phone Number | Email | Total Savings [CALC] | Current Loan Balance [CALC] | Guaranteed Amount [CALC] | Max Loan Eligibility [CALC] | Available to Guarantee [CALC] | Status | Full Name [CALC]`
+* **`Contributions`** *(9 cols)*: `Date | Member ID | Member Name [LOOKUP] | Amount | Deposit Channel | Transaction ID | Type | Status | Verified By`
+* **`Loans`** *(24 cols — includes GOV-1 Dual-Officer Approval Metadata)*: `Loan ID | Request Date | Approved Date | Member ID | Borrower Name [LOOKUP] | Requested Amount | Interest | Transaction Fee | Repayment Amount [CALC] | Total Paid [CALC] | Principal Paid [CALC] | Interest Paid [CALC] | Fee Paid [CALC] | Balance [CALC] | Status | Borrower’s Own Savings [CALC] | Total Guaranteed [CALC] | Shortfall Amount [CALC] | Reviewed By | Reviewed Date | Approved By | Review Notes | Disbursement Channel | Disbursement Reference`
+* **`Loan Repayments`** *(14 cols)*: `Payment ID | Loan ID | Payment Date | Member ID | Borrower Name [LOOKUP] | Total Paid | Principal Paid | Interest Paid | Fee Paid | Deposit Channel | Transaction ID | Balance Remaining | Status | Verified By`
+* **`Guarantors`** *(8 cols)*: `Loan ID | Member ID | Guarantor Name [LOOKUP] | Loan Status [LOOKUP] | Guarantor’s Savings Balance [LOOKUP] | Guaranteed Amount | Guarantor Eligibility [CALC] | Legal Confirmation`
+* **`Investments`** *(Tier 1 Master Catalog — Instruments & Shares, 16 cols)*: `Investment ID | Name | Start Date | Money Invested [CALC] | Revenue [CALC] | ROI Amount [CALC] | ROI % [CALC] | Status | Asset Class | Institution | Ticker | Units Held | Unit Cost | Current Price | Last Valued | Carrying Value [CALC]`
+* **`Investment Projects`** *(Tier 2 Master Catalog — Tangible & Agribusiness, 16 cols)*: `Project ID | Project Name | Category | Linked Investment ID | Start Date | Operating Capacity | Capacity Unit | Lead Member | Approved Budget | Status | Notes | Created At | Capital Deployed [CALC] | Cumulative Revenue [CALC] | Cumulative OpEx [CALC] | Carrying Value [CALC]`
+* **`Investment Cashflows`** *(Tier 3 Unified Transactional Ledger — replaces `InvestmentLedger`, 14 cols)*: `Transaction ID | Date | Entity Type | Entity ID | Flow Type | Category | Description | Amount | Transaction Fee | Payment Channel | Reference | Recorded By | Recorded At | Payment Status` *(Values: `Paid` | `Pending Payment`; validated against `Constants!Payment Status`; Named Range: `Cashflows_PaymentStatus`)*
+* **`Accounts`** *(12 cols)*: `Org. Name | Acc. Number | Balance Date | Balance | Deposit Channel | Paybill | Inflows [CALC] | Outflows [CALC] | System Balance [CALC] | Statement Balance | Variance [CALC] | Reconciliation Status [CALC]` *(Canonical Accounts: `Equity Bank` [`0020164001424` plain text `@`], `CIC Group` [`CIC MMF`], `Mansa X` [`Mansa X`], `Cash Treasury` [`Cash`])*
+* **`Summary KPIs`** *(Materialized O(1) Cache, 3 cols)*: `Metric Key | Value | Formula Basis & Description`
+* **`Constants`** *(Single Unified Native Table — Title Case with Single Spaces, 22 cols)*: `Gender | Membership Status | Deposit Channel | Transaction Type | Contribution Status | Loans Statuses | Investment Statuses | Ledger Types | Ledger Categories | Roles | Member Selector | Asset Classes | Project Categories | Statutory Thresholds | Threshold Value | Loan Policy Parameter | Policy Value | Tenor Tier Max Amount | Tenor Tier Max Months | Notification Setting Parameter | Setting Value | Payment Status`
+* **`Equity Statement`** *(Single Canonical Equity Bank Statement Table — `SHEETS.EQUITY_STATEMENT`, 10 cols)*: `Statement Date | Account Name | Account Number | Opening Balance | Money In (Deposits) | Money Out (Withdrawals) | Net Change | Closing Balance | Statement Ref | Notes / Breakdown` *(Acc. Number `0020164001424` plain text `@`; Named Range: `EquityStatement_ClosingBalance`)*
+* **`CIC Statement`** *(Single Canonical MMF Statement Table — replaces `CIC Transactions` and legacy `Fund Statements`, 10 cols)*: `Statement Date | Fund Channel | Opening Balance | Purchases / Deposits | Gross Interest | Withholding Tax | Net Yield | Withdrawals | Closing Balance | Statement Ref` *(Named Ranges: `CICStatement_ClosingBalance`, `FundStatements_ClosingBalance`)*
+* **`Roles`** *(5 cols)*: `Email | Member | Role | Active | Notes`
+* **`Audit Log`** *(Cryptographic Tamper-Evident Ledger — Task SEC-1, 9 cols)*: `Timestamp | Actor Email | Action | Entity | Entity ID | Summary | Details | Previous Hash | Entry Hash` *(Secured by SHA-256 rolling hash chain anchored from `GENESIS_HASH` with `AUDIT_LOG_CHECKPOINT_HASH` archival bridge)*
+
+### Zero-Double-Counting Formula & De-Duplication Contracts
+1. **Loan Repayment De-Duplication (`Members!K2` & `Accounts!G2:G5`):**
+   - Because live `processLoanPayment` logs `"Loan Repayment"` entries to both `Loan Repayments` and `Contributions`, **`Members!K2` (`Total Savings`)** and **`Accounts!G2:G5` (`Inflows`)** explicitly filter `Contributions_Type, "<>Loan Repayment"` in their `SUMIFS` expressions so loan repayments never inflate member savings or bank inflows.
+2. **Unpaid Project Receivables Guard (`Investment Cashflows!N` -> `Investments!E2` & `Investment Projects!N2`):**
+   - `Investment Cashflows` Col 14 (`Payment Status`: `Paid` | `Pending Payment`, Named Range `Cashflows_PaymentStatus`) tracks both collected cash sales and unpaid receivables (e.g., pending honey sales) for follow-up.
+   - `Investments!E2` (`Revenue`) and `Investment Projects!N2` (`Cumulative Revenue`) filter `Cashflows_PaymentStatus, "<>Pending Payment"` so uncollected receivables never inflate collected cash revenue until marked `Paid`.
+3. **Dual `Accounts` + `Investments` Money Market Fund De-Duplication (`Summary KPIs!B12` & Balance Sheet):**
+   - `CIC MMF` and `Mansa X` remain active in **both** `Accounts` (as liquid deposit/payment channels counted in `Summary KPIs!B11 Net_Cash_Position`) **and** `Investments` (`Asset Class = "Money Market Fund"`, Named Range `Investments_AssetClass`) so full MMF principal, net yield, and ROI metrics display on the Investments view.
+   - To guarantee zero double-counting in `Summary KPIs!B13 Total_Group_Assets` (`=B11 + B6 + B12`), `Summary KPIs!B12` (`Total_Investment_Assets`) evaluates `=IFERROR(SUMIFS(Investments_CarryingValue, Investments_AssetClass, "<>Money Market Fund"), 0) + IFERROR(SUM(Projects_CarryingValue), 0)`. Backend Balance Sheet / Asset rollups (`accounts.service.js`, `projects.service.js`, `reports.service.js`) must enforce the same `Asset Class <> "Money Market Fund"` de-duplication when combining `Accounts` cash with `Investments` carrying value.
 
 ---
 
@@ -171,7 +181,7 @@ Client-server contracts called via `google.script.run`:
   - **Branded Notification Templates:** Standardized HTML email and WhatsApp statement templates featuring high-contrast layout, group credentials (`brightlyfe@gmail.com`), monthly savings and loan KPI matrix, and projected year-end dividend cards.
   - **Settings & Administration UI (`Settings.html` Card 5 & `Statements.html`):** Integrated admin controls for automated monthly statements toggle, dispatch day-of-month selector (days 1–28), and manual `[Run Dispatch Now]` instant trigger.
   - **Trigger Lifecycle Management (`setupAutomatedStatementTrigger_`, `removeAutomatedStatementTrigger_`):** Background Apps Script time-driven triggers dynamically configured or retired based on setting toggles without manual Apps Script intervention.
-  - **Workbook Constants Synchronization (`config.constants.js`, `notifications.service.js`):** Provisioned `Notification Setting Parameter` | `Setting Value` table (`Auto Statement Day`, `Auto Monthly Statements`, `Auto Email Receipts`, `Notification Bcc Email`) in `Constants` sheet with bi-directional synchronization to `PropertiesService`.
+  - **Workbook Constants Synchronization (`config.constants.js`, `notifications.service.js`):** Provisioned `Notification Setting Parameter` | `Setting Value` table (`Auto Statement Day`, `Auto Monthly Statements`, `Auto Email Receipts`, `Notification Bcc Email`, `Dashboard URL`) in `Constants` sheet with bi-directional synchronization to `PropertiesService`.
 
 ---
 
@@ -220,3 +230,14 @@ Client-server contracts called via `google.script.run`:
     3. `netLoanBook`: Gross Loans Receivable less SASRA Section 51 impairment reserve.
     4. `tangibleProjects`: Capital Projects and external fixed equity.
 
+
+
+## Layer 3 Backend Synchronization & Receivables
+
+- **`markInvestmentCashflowPaid(payload)`** (RBAC: `investmentsWrite`, registered in `app.main.js` `dispatchHeadlessAction_`):
+  - Request: `{ transactionId: string }`
+  - Response: `{ success: boolean, transactionId?: string, paymentStatus?: "Paid", alreadyPaid?: boolean, error?: string }`
+  - Marks a `Pending Payment` row in `Investment Cashflows` as `Paid`, logs `investment.cashflow.paid` to `Audit Log`, and clears dashboard cache.
+- **Named Ranges**: `Investments_AssetClass` and `Cashflows_PaymentStatus` registered in `audit.service.js` `setupAllNamedRanges_`.
+- **MMF De-duplication**: `Total_Investment_Assets` excludes `Asset Class === "Money Market Fund"` when `Accounts` already holds `CIC MMF` or `Mansa X`.
+- **Loan Repayment Exclusion**: `Accounts!Inflows` and `Members!Total Savings` exclude `Contributions_Type === "Loan Repayment"`.
