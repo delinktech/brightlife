@@ -32,7 +32,8 @@ function normalizeKenyanPhone_(phone) {
   if (clean.startsWith("+")) clean = clean.substring(1);
   if (clean.startsWith("0")) clean = "254" + clean.substring(1);
   if (clean.length === 9 && (clean.startsWith("7") || clean.startsWith("1"))) clean = "254" + clean;
-  return /^254[17]\d{8}$/.test(clean) ? clean : "";
+  if (/^254[17]\d{8}$/.test(clean)) return clean;
+  return /^[1-9]\d{7,14}$/.test(clean) ? clean : "";
 }
 
 /**
@@ -95,6 +96,7 @@ function getNotificationSettings() {
   const props = PropertiesService.getScriptProperties();
   let autoEmail = props.getProperty("AUTO_EMAIL_RECEIPTS");
   let bcc = props.getProperty("NOTIFICATION_BCC_EMAIL");
+  let dashboardUrl = props.getProperty("DASHBOARD_URL");
   let autoMonthly = props.getProperty("AUTO_MONTHLY_STATEMENTS");
   let autoDay = props.getProperty("AUTO_STATEMENT_DAY");
   const lastMonth = props.getProperty("LAST_AUTO_STATEMENT_DISPATCH_MONTH");
@@ -108,6 +110,7 @@ function getNotificationSettings() {
       if (autoMonthly === null && fromSheet.autoMonthlyStatements !== undefined) autoMonthly = String(fromSheet.autoMonthlyStatements);
       if (autoEmail === null && fromSheet.autoEmailReceipts !== undefined) autoEmail = String(fromSheet.autoEmailReceipts);
       if (bcc === null && fromSheet.notificationBcc !== undefined) bcc = fromSheet.notificationBcc;
+      if (fromSheet.dashboardUrl) dashboardUrl = fromSheet.dashboardUrl;
     }
   } catch (e) {
     // ignore
@@ -118,6 +121,7 @@ function getNotificationSettings() {
     autoMonthlyStatements: autoMonthly === "true",
     autoStatementDay: autoDay ? (parseInt(autoDay, 10) || 1) : 1,
     notificationBcc: bcc || "",
+    dashboardUrl: String(dashboardUrl || "").trim(),
     lastAutoDispatchMonth: lastMonth || "",
     lastAutoDispatchTimestamp: lastTs || "",
     lastAutoDispatchCount: lastCount ? (parseInt(lastCount, 10) || 0) : 0,
@@ -142,6 +146,9 @@ function saveNotificationSettings(data) {
   }
   if (data.notificationBcc !== undefined) {
     props.setProperty("NOTIFICATION_BCC_EMAIL", String(data.notificationBcc || "").trim());
+  }
+  if (data.dashboardUrl !== undefined) {
+    props.setProperty("DASHBOARD_URL", String(data.dashboardUrl || "").trim());
   }
   if (data.autoMonthlyStatements !== undefined) {
     const isAuto = data.autoMonthlyStatements === true || data.autoMonthlyStatements === "true";
@@ -190,8 +197,11 @@ function readNotificationSettingsFromConstantsSheet_() {
 
     const values = sheet.getDataRange().getValues();
     const col = typeof getHeaderMap_ === "function" ? getHeaderMap_(values[0]) : {};
-    const paramCol = col["notification setting parameter"] !== undefined ? col["notification setting parameter"] : col["statement setting parameter"];
-    const valCol = col["setting value"];
+    const paramCol = col["notification setting parameter"] !== undefined
+      ? col["notification setting parameter"]
+      : (col["notification settings parameter"] !== undefined ? col["notification settings parameter"] : col["statement setting parameter"]);
+    const nextHeader = paramCol !== undefined ? String(values[0][paramCol + 1] || "").trim().toLowerCase() : "";
+    const valCol = nextHeader === "setting value" ? (paramCol + 1) : col["setting value"];
     if (paramCol === undefined || valCol === undefined) return null;
 
     const out = {};
@@ -208,6 +218,8 @@ function readNotificationSettingsFromConstantsSheet_() {
         out.autoEmailReceipts = String(val).toLowerCase() === "true";
       } else if (key === "notification bcc email") {
         out.notificationBcc = String(val || "").trim();
+      } else if (key === "dashboard url") {
+        out.dashboardUrl = String(val || "").trim();
       }
     }
     return Object.keys(out).length > 0 ? out : null;
@@ -231,13 +243,19 @@ function syncNotificationSettingsToConstantsSheet_(data) {
 
     const values = sheet.getDataRange().getValues();
     const col = typeof getHeaderMap_ === "function" ? getHeaderMap_(values[0]) : {};
-    const paramCol = col["notification setting parameter"] !== undefined ? col["notification setting parameter"] : col["statement setting parameter"];
-    const valCol = col["setting value"];
+    const paramCol = col["notification setting parameter"] !== undefined
+      ? col["notification setting parameter"]
+      : (col["notification settings parameter"] !== undefined ? col["notification settings parameter"] : col["statement setting parameter"]);
+    const nextHeader = paramCol !== undefined ? String(values[0][paramCol + 1] || "").trim().toLowerCase() : "";
+    const valCol = nextHeader === "setting value" ? (paramCol + 1) : col["setting value"];
     if (paramCol === undefined || valCol === undefined) return;
 
+    let foundDashboardUrl = false;
+    let lastNonEmptyRow = 1;
     for (let r = 1; r < values.length; r++) {
       const key = String(values[r][paramCol] || "").trim().toLowerCase();
       if (!key) continue;
+      lastNonEmptyRow = r + 1;
       if (key === "auto statement day" && data.autoStatementDay !== undefined) {
         sheet.getRange(r + 1, valCol + 1).setValue(data.autoStatementDay);
       } else if (key === "auto monthly statements" && data.autoMonthlyStatements !== undefined) {
@@ -246,7 +264,15 @@ function syncNotificationSettingsToConstantsSheet_(data) {
         sheet.getRange(r + 1, valCol + 1).setValue(data.autoEmailReceipts ? "TRUE" : "FALSE");
       } else if (key === "notification bcc email" && data.notificationBcc !== undefined) {
         sheet.getRange(r + 1, valCol + 1).setValue(String(data.notificationBcc || "").trim());
+      } else if (key === "dashboard url" && data.dashboardUrl !== undefined) {
+        foundDashboardUrl = true;
+        sheet.getRange(r + 1, valCol + 1).setValue(String(data.dashboardUrl || "").trim());
       }
+    }
+    if (!foundDashboardUrl && data.dashboardUrl !== undefined) {
+      const targetRow = lastNonEmptyRow + 1;
+      sheet.getRange(targetRow, paramCol + 1).setValue("Dashboard URL");
+      sheet.getRange(targetRow, valCol + 1).setValue(String(data.dashboardUrl || "").trim());
     }
     if (typeof SpreadsheetApp !== "undefined" && typeof SpreadsheetApp.flush === "function") {
       SpreadsheetApp.flush();
@@ -439,7 +465,11 @@ function buildBrandedEmailTemplate_(opts) {
   const preheader = opts.preheader || "";
   const heading = opts.heading || "";
   const recipientGreeting = opts.recipientGreeting || "";
+  const summaryHtml = opts.summaryHtml || "";
   const summaryText = opts.summaryText || "";
+  const renderedSummary = summaryHtml
+    ? summaryHtml
+    : (summaryText.indexOf("<strong>") !== -1 ? summaryText : escapeHtml_(summaryText));
   const details = Array.isArray(opts.details) ? opts.details : [];
   const calloutTitle = opts.calloutTitle || "";
   const calloutText = opts.calloutText || "";
@@ -559,15 +589,7 @@ function buildBrandedEmailTemplate_(opts) {
         '<table role="presentation" class="bl-card" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 600px; width: 100%; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03); border: 1px solid #e2e8f0; margin: 0 auto;">' +
           '<!-- Brand Header Banner -->' +
           '<tr>' +
-            '<td style="background-color: #064e3b; background: linear-gradient(135deg, #064e3b 0%, #047857 50%, #0f766e 100%); padding: 28px 24px 24px 24px; text-align: center;">' +
-              '<!-- Crest / Emblem Icon -->' +
-              '<table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin: 0 auto 10px auto;">' +
-                '<tr>' +
-                  '<td align="center" style="width: 44px; height: 44px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.16); border: 1.5px solid rgba(255, 255, 255, 0.35); text-align: center; vertical-align: middle; font-size: 20px; line-height: 44px;">' +
-                    '🌿' +
-                  '</td>' +
-                '</tr>' +
-              '</table>' +
+            '<td style="background-color: #064e3b; background: linear-gradient(135deg, #064e3b 0%, #047857 50%, #0f766e 100%); padding: 26px 24px 24px 24px; text-align: center;">' +
               '<!-- Group Title -->' +
               '<h1 style="margin: 0; color: #ffffff; font-size: 20px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;">' +
                 escapeHtml_(title) +
@@ -585,7 +607,7 @@ function buildBrandedEmailTemplate_(opts) {
             '<td style="padding: 28px 24px 20px 24px;">' +
               (heading ? '<h2 class="bl-heading" style="margin: 0 0 14px 0; color: #0f172a; font-size: 18px; font-weight: 700; letter-spacing: -0.2px;">' + escapeHtml_(heading) + '</h2>' : '') +
               (recipientGreeting ? '<p class="bl-summary" style="margin: 0 0 10px 0; color: #334155; font-size: 14px; font-weight: 600;">' + escapeHtml_(recipientGreeting) + '</p>' : '') +
-              (summaryText ? '<p class="bl-summary" style="margin: 0 0 18px 0; color: #334155; font-size: 14px; line-height: 1.6;">' + escapeHtml_(summaryText) + '</p>' : '') +
+              (renderedSummary ? '<p class="bl-summary" style="margin: 0 0 18px 0; color: #334155; font-size: 14px; line-height: 1.6;">' + renderedSummary + '</p>' : '') +
               (detailsRowsHtml ? '<div style="margin: 18px 0;"><table role="presentation" class="bl-table-wrap" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e2e8f0; border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; background-color: #ffffff;">' + detailsRowsHtml + '</table></div>' : '') +
               calloutHtml +
               ctaHtml +
@@ -689,6 +711,15 @@ function buildReceiptHtmlEmail_(data) {
     `;
   }
 
+  const dashboardUrl = (typeof getNotificationSettings === "function" ? getNotificationSettings().dashboardUrl : "") || "";
+  const dashboardHtml = dashboardUrl
+    ? `
+              <!-- Live Dashboard Link -->
+              <div style="margin-top: 20px; padding: 14px 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; text-align: center;">
+                <p style="margin: 0 0 6px 0; font-size: 13px; color: #166534; font-weight: 600;">View your live account &amp; group updates anytime:</p>
+                <a href="${escapeHtml_(dashboardUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; font-size: 13px; color: #15803d; font-weight: 700; text-decoration: underline;">${escapeHtml_(dashboardUrl)}</a>
+              </div>`
+    : "";
   return `
 <!DOCTYPE html>
 <html>
@@ -1522,7 +1553,7 @@ function buildMonthlyStatementWhatsAppMessage_(stmt) {
   if (stmt.dividendProjection) {
     const proj = stmt.dividendProjection;
     dividendProjectionText =
-      "\n💰 *PROJECTED DIVIDEND YIELD:*\n" +
+      "\n\uD83D\uDCB0 *PROJECTED DIVIDEND YIELD:*\n" +
       "• Est. Year-End Dividend: " + formatCurrency_(proj.projectedDividend) + "\n" +
       "• Est. Return on Savings: " + (proj.projectedRoiPct || 0) + "%\n" +
       "• Share of Group Pool: " + (proj.shareOfPoolPct || 0) + "%\n" +
@@ -1534,7 +1565,7 @@ function buildMonthlyStatementWhatsAppMessage_(stmt) {
     const maxTx = 10;
     const totalTx = stmt.transactions.length;
     const recentTx = totalTx > maxTx ? stmt.transactions.slice(-maxTx) : stmt.transactions;
-    txListText = "\n📋 *TRANSACTIONS IN " + stmt.monthLabel.toUpperCase() + ":*\n";
+    txListText = "\n\uD83D\uDCCB *TRANSACTIONS IN " + stmt.monthLabel.toUpperCase() + ":*\n";
     recentTx.forEach(function (tx) {
       txListText += "• " + tx.date + ": " + formatCurrency_(tx.amount) + " (" + (tx.particulars || tx.type) + " via " + tx.channel + ")\n";
     });
@@ -1542,24 +1573,27 @@ function buildMonthlyStatementWhatsAppMessage_(stmt) {
       txListText += "...and " + (totalTx - maxTx) + " more (see email statement)\n";
     }
   } else {
-    txListText = "\n📋 *TRANSACTIONS:* No direct deposits recorded this month.\n";
+    txListText = "\n\uD83D\uDCCB *TRANSACTIONS:* No direct deposits recorded this month.\n";
   }
 
-  const text = "📊 *BRIGHTLIFE SHG - MONTHLY STATEMENT* 📊\n" +
+  const dashboardUrl = (typeof getNotificationSettings === "function" ? getNotificationSettings().dashboardUrl : "") || "";
+  const dashboardLine = dashboardUrl ? ("\uD83C\uDF10 *Live Dashboard:* " + dashboardUrl + "\n") : "";
+  const text = "\uD83D\uDCCA *BRIGHTLIFE SHG - MONTHLY STATEMENT* \uD83D\uDCCA\n" +
     "────────────────────────────\n" +
-    "📅 *Period:* " + stmt.monthLabel + "\n" +
-    "👤 *Member:* " + memberLine + "\n" +
+    "\uD83D\uDCC5 *Period:* " + stmt.monthLabel + "\n" +
+    "\uD83D\uDC64 *Member:* " + memberLine + "\n" +
     "────────────────────────────\n" +
-    "💰 *SAVINGS OVERVIEW:*\n" +
+    "\uD83D\uDCB0 *SAVINGS OVERVIEW:*\n" +
     "• Opening Savings: " + formatCurrency_(stmt.openingSavings) + "\n" +
     "• Total Inflows: " + formatCurrency_(stmt.totalMoneyIn !== undefined ? stmt.totalMoneyIn : stmt.monthDeposits) + "\n" +
     "• Closing Total Savings: " + formatCurrency_(stmt.closingSavings) + "\n" +
     "• Net Free Savings: " + formatCurrency_(stmt.netFreeSavings !== undefined ? stmt.netFreeSavings : stmt.closingSavings) + "\n\n" +
-    "📋 *LOAN OVERVIEW:*\n" +
+    "\uD83D\uDCCB *LOAN OVERVIEW:*\n" +
     loansText + "\n" +
     dividendProjectionText +
     txListText +
     "────────────────────────────\n" +
+    dashboardLine +
     "_Verification Ref: " + (stmt.verificationRef || "Certified") + "_\n" +
     "_For any balance questions, contact the Treasurer._\n" +
     "_Brightlife SHG Treasury • " + dateStr + "_";
@@ -1592,7 +1626,16 @@ function buildMonthlyStatementHtmlEmail_(stmt) {
   let txRowsHtml = "";
   if (stmt.transactions && stmt.transactions.length > 0) {
     txRowsHtml = stmt.transactions.map(function (tx) {
-      return `
+      const dashboardUrl = (typeof getNotificationSettings === "function" ? getNotificationSettings().dashboardUrl : "") || "";
+  const dashboardHtml = dashboardUrl
+    ? `
+              <!-- Live Dashboard Link -->
+              <div style="margin-top: 20px; padding: 14px 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; text-align: center;">
+                <p style="margin: 0 0 6px 0; font-size: 13px; color: #166534; font-weight: 600;">View your live account &amp; group updates anytime:</p>
+                <a href="${escapeHtml_(dashboardUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; font-size: 13px; color: #15803d; font-weight: 700; text-decoration: underline;">${escapeHtml_(dashboardUrl)}</a>
+              </div>`
+    : "";
+  return `
         <tr>
           <td class="bl-text-muted bl-border" style="padding: 10px 12px; font-size: 13px; color: #334155; border-bottom: 1px solid #f1f5f9;">${escapeHtml_(tx.date)}</td>
           <td class="bl-text-strong bl-border" style="padding: 10px 12px; font-size: 13px; color: #0f172a; font-weight: 600; border-bottom: 1px solid #f1f5f9;">${escapeHtml_(tx.type)}</td>
@@ -1612,7 +1655,16 @@ function buildMonthlyStatementHtmlEmail_(stmt) {
   let loansHtml = "";
   if (stmt.activeLoans && stmt.activeLoans.length > 0) {
     const loanRows = stmt.activeLoans.map(function (ln) {
-      return `
+      const dashboardUrl = (typeof getNotificationSettings === "function" ? getNotificationSettings().dashboardUrl : "") || "";
+  const dashboardHtml = dashboardUrl
+    ? `
+              <!-- Live Dashboard Link -->
+              <div style="margin-top: 20px; padding: 14px 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; text-align: center;">
+                <p style="margin: 0 0 6px 0; font-size: 13px; color: #166534; font-weight: 600;">View your live account &amp; group updates anytime:</p>
+                <a href="${escapeHtml_(dashboardUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; font-size: 13px; color: #15803d; font-weight: 700; text-decoration: underline;">${escapeHtml_(dashboardUrl)}</a>
+              </div>`
+    : "";
+  return `
         <tr>
           <td class="bl-text-strong bl-border" style="padding: 10px 12px; font-size: 13px; color: #0f172a; font-weight: 600; border-bottom: 1px solid #f1f5f9;">${escapeHtml_(ln.loanId)}</td>
           <td class="bl-text-muted bl-border" style="padding: 10px 12px; font-size: 13px; color: #334155; text-align: right; border-bottom: 1px solid #f1f5f9;">${escapeHtml_(formatCurrency_(ln.repaymentAmount))}</td>
@@ -1642,6 +1694,15 @@ function buildMonthlyStatementHtmlEmail_(stmt) {
     `;
   }
 
+  const dashboardUrl = (typeof getNotificationSettings === "function" ? getNotificationSettings().dashboardUrl : "") || "";
+  const dashboardHtml = dashboardUrl
+    ? `
+              <!-- Live Dashboard Link -->
+              <div style="margin-top: 20px; padding: 14px 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; text-align: center;">
+                <p style="margin: 0 0 6px 0; font-size: 13px; color: #166534; font-weight: 600;">View your live account &amp; group updates anytime:</p>
+                <a href="${escapeHtml_(dashboardUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; font-size: 13px; color: #15803d; font-weight: 700; text-decoration: underline;">${escapeHtml_(dashboardUrl)}</a>
+              </div>`
+    : "";
   return `
 <!DOCTYPE html>
 <html>
@@ -1800,6 +1861,7 @@ function buildMonthlyStatementHtmlEmail_(stmt) {
 
               <!-- Active Loans Schedule -->
               ${loansHtml}
+              ${dashboardHtml}
 
             </td>
           </tr>
@@ -2171,11 +2233,17 @@ function runAutomatedMonthlyStatementDispatch_(options) {
   const mCol = getHeaderMap_(mValues[0]);
   requireHeaders_(mCol, ["Member ID", "Status"], SHEETS.MEMBERS);
 
+  const includedStatuses = {
+    active: true,
+    inactive: true,
+    dormant: true,
+    suspended: true,
+  };
   const activeMembers = [];
   for (let r = 1; r < mValues.length; r++) {
     const row = mValues[r];
     const status = String(row[mCol["Status"]] || "Active").trim().toLowerCase();
-    if (status !== "active") continue;
+    if (!includedStatuses[status]) continue;
 
     const mid = String(row[mCol["Member ID"]] || "").trim();
     if (!mid) continue;
