@@ -70,6 +70,9 @@ Any deposit, payment, or reconciliation record must strictly match one of the 5 
 3. **Dual `Accounts` + `Investments` Money Market Fund De-Duplication (`Summary KPIs!B12` & Balance Sheet):**
    - `CIC MMF` and `Mansa X` remain active in **both** `Accounts` (as liquid deposit/payment channels counted in `Summary KPIs!B11 Net_Cash_Position`) **and** `Investments` (`Asset Class = "Money Market Fund"`, Named Range `Investments_AssetClass`) so full MMF principal, net yield, and ROI metrics display on the Investments view.
    - To guarantee zero double-counting in `Summary KPIs!B13 Total_Group_Assets` (`=B11 + B6 + B12`), `Summary KPIs!B12` (`Total_Investment_Assets`) evaluates `=IFERROR(SUMIFS(Investments_CarryingValue, Investments_AssetClass, "<>Money Market Fund"), 0) + IFERROR(SUM(Projects_CarryingValue), 0)`. Backend Balance Sheet / Asset rollups (`accounts.service.js`, `projects.service.js`, `reports.service.js`) must enforce the same `Asset Class <> "Money Market Fund"` de-duplication when combining `Accounts` cash with `Investments` carrying value.
+4. **External Guarantor Auto-Release Rule (`Members!M2` — `Guaranteed Amount`):**
+   - Named Range `Loans_BorrowerOwnSavings` (`Loans!P2:P500`) tracks each borrower's own savings balance alongside `Loans_Balance` (`Loans!N2:N500`) and `Loans_MemberID` (`Loans!D2:D500`).
+   - On any `Active` or `Approved` loan, once the borrower's own `Total Savings >= Remaining Loan Balance`, **external guarantors** (`Guarantor Member ID <> Borrower Member ID`) are automatically released (`KES 0.00` counted toward `Members!M2`), while the borrower's own self-security pledge remains locked until the loan is `Settled`, and external guarantors on loans where `Loan Balance > Borrower's Own Savings` remain locked in full.
 
 ---
 

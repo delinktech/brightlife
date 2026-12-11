@@ -1408,16 +1408,38 @@ function computeMemberUnencumberedMap_(ss) {
         return s && s.getLastRow() >= 1 ? s.getDataRange().getValues() : [];
       })();
 
+  const memberSavingsMap = {};
+  if (mValues && mValues.length > 1) {
+    const mColPre = getHeaderMap_(mValues[0]);
+    const midPreIdx = mColPre["Member ID"];
+    const savPreIdx = mColPre["Total Savings"];
+    if (midPreIdx !== undefined && savPreIdx !== undefined) {
+      for (let i = 1; i < mValues.length; i++) {
+        const midPre = String(mValues[i][midPreIdx] || "").trim().toLowerCase();
+        if (midPre) memberSavingsMap[midPre] = Number(mValues[i][savPreIdx]) || 0;
+      }
+    }
+  }
+
   const loanStatusMap = {};
+  const loanInfoMap = {};
   if (lValues && lValues.length > 1) {
     const lCol = getHeaderMap_(lValues[0]);
     const lidIdx = lCol["Loan ID"];
     const statIdx = lCol["Status"];
+    const lMidIdx = lCol["Member ID"];
+    const lBalIdx = lCol["Balance"];
     if (lidIdx !== undefined) {
       for (let i = 1; i < lValues.length; i++) {
         const lid = String(lValues[i][lidIdx] || "").trim().toLowerCase();
         if (lid) {
-          loanStatusMap[lid] = statIdx !== undefined ? String(lValues[i][statIdx] || "").trim().toLowerCase() : "";
+          const st = statIdx !== undefined ? String(lValues[i][statIdx] || "").trim().toLowerCase() : "";
+          loanStatusMap[lid] = st;
+          loanInfoMap[lid] = {
+            status: st,
+            borrowerId: lMidIdx !== undefined ? String(lValues[i][lMidIdx] || "").trim().toLowerCase() : "",
+            balance: lBalIdx !== undefined ? (Number(lValues[i][lBalIdx]) || 0) : 0,
+          };
         }
       }
     }
@@ -1441,6 +1463,13 @@ function computeMemberUnencumberedMap_(ss) {
           ? loanStatusMap[lid]
           : (gStatIdx !== undefined ? String(gValues[r][gStatIdx] || "").trim().toLowerCase() : "");
         if (st !== "settled" && st !== "rejected" && st !== "closed") {
+          const lInfo = lid ? loanInfoMap[lid] : null;
+          const borrowerId = lInfo ? lInfo.borrowerId : "";
+          const isExternal = borrowerId && mid !== borrowerId;
+          const borrowerSavings = borrowerId ? (memberSavingsMap[borrowerId] || 0) : 0;
+          if (isExternal && lInfo && lInfo.balance <= borrowerSavings) {
+            continue;
+          }
           pledgedByMember[mid] = (pledgedByMember[mid] || 0) + amt;
         }
       }

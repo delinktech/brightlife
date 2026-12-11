@@ -116,6 +116,11 @@
 
     const capEl = document.getElementById("pf-borrowing-capacity");
     const capLimEl = document.getElementById("pf-borrowing-limit");
+    const capLimLabelEl = document.getElementById("pf-borrowing-limit-label");
+    if (capLimLabelEl) {
+      const multLabel = Number.isInteger(multiplier) ? String(multiplier) : multiplier.toFixed(1);
+      capLimLabelEl.textContent = multLabel + "× Savings Limit:";
+    }
     const capUsedEl = document.getElementById("pf-borrowing-used");
     const capBarEl = document.getElementById("pf-borrowing-bar");
     const capBadgeEl = document.getElementById("pf-borrowing-badge");

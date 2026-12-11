@@ -2307,7 +2307,7 @@ function setupMembersSavingsFormula_(ss) {
       memSheet,
       guarColIdx,
       "Guaranteed Amount",
-      "MAP(" + memIdLetter + "2:" + memIdLetter + ', LAMBDA(id, IF(id="", "", SUMIFS(Guarantors_GuaranteedAmount, Guarantors_MemberID, id, Guarantors_Status, "Active") + SUMIFS(Guarantors_GuaranteedAmount, Guarantors_MemberID, id, Guarantors_Status, "Approved"))))'
+      "MAP(" + memIdLetter + "2:" + memIdLetter + ', LAMBDA(id, IF(id="", "", SUM(IFERROR(FILTER(Guarantors_GuaranteedAmount, Guarantors_MemberID=id, (Guarantors_Status="Active")+(Guarantors_Status="Approved"), XLOOKUP(Guarantors_LoanID, Loans_LoanID, Loans_Balance, 0)>XLOOKUP(XLOOKUP(Guarantors_LoanID, Loans_LoanID, Loans_MemberID, ""), ' + memIdLetter + "2:" + memIdLetter + ", " + savColLetter + "2:" + savColLetter + ", 0)), 0)))))"
     );
   }
 
