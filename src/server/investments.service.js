@@ -130,14 +130,18 @@ function getInvestmentLedger(investmentId) {
       return String(row[col["Investment ID"]] || "").trim() === String(investmentId).trim();
     });
 
-    // Fallback to CIC Statement for MMF/CIC instruments (e.g., BLINV-2021-01) when no ledger/cashflow rows exist
+    // Fallback to Fund Statements (or legacy CIC Statement) for MMF/Mansa X instruments when no ledger/cashflow rows exist
     const invIdNorm = String(investmentId).trim().toUpperCase();
-    if (rows.length === 0 && (invIdNorm === "BLINV-2021-01" || /MMF|CIC/.test(invIdNorm))) {
-      const cicSheet = getSheetByNameInsensitive_(ss, SHEETS.CIC_STATEMENT);
-      if (cicSheet && cicSheet.getLastRow() > 1) {
-        const cv = cicSheet.getDataRange().getValues();
+    const isCicMmf = invIdNorm === "BLINV-2021-01" || /MMF|CIC/.test(invIdNorm);
+    const isMansaX = invIdNorm === "BLINV-2026-02" || /MANSA/.test(invIdNorm);
+    if (rows.length === 0 && (isCicMmf || isMansaX)) {
+      const targetFund = isMansaX ? "Mansa X" : "CIC MMF";
+      const fundSheet = getSheetByNameInsensitive_(ss, SHEETS.FUND_STATEMENTS) || getSheetByNameInsensitive_(ss, SHEETS.CIC_STATEMENT);
+      if (fundSheet && fundSheet.getLastRow() > 1) {
+        const cv = fundSheet.getDataRange().getValues();
         const cc = getHeaderMap_(cv[0]);
         const cDateCol = cc["Statement Date"] !== undefined ? cc["Statement Date"] : cc["Date"];
+        const cFundCol = cc["Fund"] !== undefined ? cc["Fund"] : cc["Fund Channel"];
         const cNetCol = cc["Net Yield"];
         const cGrossCol = cc["Gross Interest"];
         const cTaxCol = cc["Withholding Tax"];
@@ -147,7 +151,11 @@ function getInvestmentLedger(investmentId) {
         const cRevByCat = {};
         if (cDateCol !== undefined) {
           const cRows = cv.slice(1).filter(function (r) {
-            return r[cDateCol] !== "" && r[cDateCol] !== null && r[cDateCol] !== undefined;
+            if (r[cDateCol] === "" || r[cDateCol] === null || r[cDateCol] === undefined) return false;
+            const rowFund = cFundCol !== undefined && String(r[cFundCol] || "").trim() !== ""
+              ? String(r[cFundCol]).trim()
+              : "CIC MMF";
+            return rowFund.toLowerCase() === targetFund.toLowerCase();
           });
           cRows.sort(function (a, b) {
             const ta = a[cDateCol] instanceof Date ? a[cDateCol].getTime() : 0;
@@ -162,14 +170,15 @@ function getInvestmentLedger(investmentId) {
             const hasNet = netRaw !== "" && netRaw !== undefined && netRaw !== null && Number(netRaw) !== 0;
             const netYield = hasNet ? (Number(netRaw) || 0) : (gross - tax);
             const period = cPeriodCol !== undefined ? String(r[cPeriodCol] || "").trim() : "";
+            const yieldCat = targetFund + " Yield";
             cRevenue += Math.abs(netYield);
-            cRevByCat["CIC MMF Yield"] = (cRevByCat["CIC MMF Yield"] || 0) + Math.abs(netYield);
+            cRevByCat[yieldCat] = (cRevByCat[yieldCat] || 0) + Math.abs(netYield);
             cEntries.push({
               date: formatDateValue_(r[cDateCol], tz),
               type: "Revenue",
               typeKey: "revenue",
-              category: "CIC MMF Yield",
-              description: "CIC Statement" + (period ? " (" + period + ")" : ""),
+              category: yieldCat,
+              description: (fundSheet.getName() || "Fund Statement") + (period ? " (" + period + ")" : ""),
               amount: netYield,
               transactionFee: 0,
             });
@@ -303,4 +312,127 @@ function normalizeLedgerType_(raw) {
   if (t === "revenue") return "revenue";
   if (t === "withdrawal") return "withdrawal";
   return t;
+}
+
+/**
+ * Records a monthly/periodic fund statement row (CIC MMF or Mansa X)
+ * and updates the matching Accounts.Statement Balance.
+ */
+function recordFundStatement(payload) {
+  try {
+    const session = requireWriteAccess_("investmentsWrite");
+    const p = payload || {};
+    const fund = String(p.fund || "").trim();
+    if (fund !== "CIC MMF" && fund !== "Mansa X") {
+      return { success: false, error: "Fund must be 'CIC MMF' or 'Mansa X'." };
+    }
+    const period = String(p.period || "").trim();
+    const dateStr = String(p.date || "").trim();
+    if (!period) return { success: false, error: "Period is required." };
+    if (!dateStr) return { success: false, error: "Statement date is required." };
+
+    const openingBalance = Number(p.openingBalance) || 0;
+    const deposits = Number(p.deposits) || 0;
+    const withdrawals = Number(p.withdrawals) || 0;
+    const netYield = Number(p.netYield) || 0;
+    const hasClosing = p.closingBalance !== undefined && p.closingBalance !== null && p.closingBalance !== "";
+    const closingBalance = hasClosing
+      ? (Number(p.closingBalance) || 0)
+      : (openingBalance + deposits - withdrawals + netYield);
+    const notes = String(p.notes || "").trim();
+
+    const ss = getSpreadsheet_();
+    let sheet = getSheetByNameInsensitive_(ss, SHEETS.FUND_STATEMENTS) || getSheetByNameInsensitive_(ss, SHEETS.CIC_STATEMENT);
+    if (!sheet) {
+      sheet = ss.insertSheet(SHEETS.FUND_STATEMENTS);
+      sheet.appendRow([
+        "Statement ID",
+        "Fund",
+        "Period",
+        "Statement Date",
+        "Opening Balance",
+        "Deposits",
+        "Withdrawals",
+        "Net Yield",
+        "Closing Balance",
+        "Notes",
+      ]);
+    }
+
+    const headers = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+    const col = getHeaderMap_(headers);
+    const statementId = "FS-" + Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), "yyyyMMddHHmmss");
+
+    const row = new Array(headers.length).fill("");
+    const setIf = function (names, val) {
+      for (let i = 0; i < names.length; i++) {
+        if (col[names[i]] !== undefined) {
+          row[col[names[i]]] = val;
+          return;
+        }
+      }
+    };
+    setIf(["Statement ID", "ID"], statementId);
+    setIf(["Fund", "Fund Channel"], fund);
+    setIf(["Period", "Month"], period);
+    setIf(["Statement Date", "Date"], dateStr);
+    setIf(["Opening Balance"], openingBalance);
+    setIf(["Deposits", "Additions"], deposits);
+    setIf(["Withdrawals"], withdrawals);
+    setIf(["Net Yield", "Net Interest"], netYield);
+    setIf(["Closing Balance"], closingBalance);
+    setIf(["Notes", "Remarks"], notes);
+    sheet.appendRow(row);
+
+    // Update Accounts Statement Balance for the matching fund if closingBalance is provided
+    if (hasClosing) {
+      const accSheet = getSheetByNameInsensitive_(ss, SHEETS.ACCOUNTS);
+      if (accSheet && accSheet.getLastRow() > 1) {
+        const accVals = accSheet.getDataRange().getValues();
+        const accCol = getHeaderMap_(accVals[0]);
+        const nameCol = accCol["Account Name"] !== undefined ? accCol["Account Name"] : accCol["Account"];
+        const balCol = accCol["Statement Balance"] !== undefined ? accCol["Statement Balance"] : accCol["Balance"];
+        if (nameCol !== undefined && balCol !== undefined) {
+          const targetLower = fund.toLowerCase();
+          for (let r = 1; r < accVals.length; r++) {
+            const accName = String(accVals[r][nameCol] || "").trim().toLowerCase();
+            if (accName === targetLower || (fund === "CIC MMF" && accName === "cic")) {
+              accSheet.getRange(r + 1, balCol + 1).setValue(closingBalance);
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (typeof appendAuditLog_ === "function") {
+      appendAuditLog_(ss, {
+        actorEmail: session.email,
+        actorRole: session.role,
+        action: "fund.statement.recorded",
+        entityType: "FundStatement",
+        entityId: statementId,
+        details: {
+          fund: fund,
+          period: period,
+          date: dateStr,
+          netYield: netYield,
+          closingBalance: closingBalance,
+        },
+      });
+    }
+
+    if (typeof clearDashboardCache_ === "function") {
+      clearDashboardCache_();
+    }
+
+    return {
+      success: true,
+      statementId: statementId,
+      fund: fund,
+      closingBalance: closingBalance,
+    };
+  } catch (e) {
+    return { success: false, error: e && e.message ? e.message : String(e) };
+  }
 }

@@ -5,8 +5,13 @@
       <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Track group capital placements, revenue yields, and expenditures. Tap any row to view ledger.</p>
     </div>
 
-    <!-- Right Controls: View Column Toggle -->
+    <!-- Right Controls: Record Fund Statement & View Column Toggle -->
     <div class="flex items-center gap-2">
+      <button type="button" id="btn-record-fund-statement" data-require-perm="investmentsWrite"
+        onclick="openRecordFundStatementModal()"
+        class="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 text-xs font-semibold rounded-lg shadow-sm transition-colors whitespace-nowrap">
+        <i class="fas fa-file-invoice-dollar text-xs"></i> <span>Record Fund Statement</span>
+      </button>
       <div class="relative" id="investments-col-view-wrapper">
         <button type="button" onclick="toggleColumnMenu('investments-col-view-menu')"
           class="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 sm:px-3.5 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 shadow-2xs transition-colors">
@@ -149,6 +154,106 @@
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Record Fund Statement Modal -->
+<div id="recordFundStatementModal" class="hidden fixed inset-0 z-50 overflow-y-auto" aria-labelledby="rfs-modal-title" role="dialog" aria-modal="true">
+  <div class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm" onclick="closeRecordFundStatementModal()"></div>
+  <div class="flex items-center justify-center min-h-screen p-4">
+    <div class="relative bg-white dark:bg-[#0b1320] w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700/80 overflow-hidden flex flex-col">
+      <!-- Header -->
+      <div class="bg-white dark:bg-[#090d16] px-6 py-4 flex justify-between items-center gap-3 border-b border-slate-100 dark:border-slate-800">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-sm shrink-0">
+            <i class="fas fa-file-invoice-dollar"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 id="rfs-modal-title" class="text-sm font-bold text-slate-900 dark:text-white truncate">Record Fund Statement</h3>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">Log periodic balances &amp; net yield for managed funds.</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeRecordFundStatementModal()" aria-label="Close Record Fund Statement Dialog"
+          class="min-w-[38px] min-h-[38px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 rounded-lg transition-colors shrink-0">
+          <i class="fas fa-times text-sm"></i>
+        </button>
+      </div>
+
+      <!-- Form -->
+      <form id="record-fund-statement-form" onsubmit="submitFundStatement(event)" class="p-6 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="rfs-fund" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Fund <span class="text-rose-500">*</span></label>
+            <select id="rfs-fund" required
+              class="w-full px-3 py-2 text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 min-h-[44px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500">
+              <option value="CIC MMF">CIC MMF</option>
+              <option value="Mansa X">Mansa X</option>
+            </select>
+          </div>
+          <div>
+            <label for="rfs-period" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Period <span class="text-rose-500">*</span></label>
+            <input type="text" id="rfs-period" required placeholder="e.g. Dec 2026 or Q4 2026"
+              class="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 min-h-[44px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+          </div>
+        </div>
+
+        <div>
+          <label for="rfs-statement-date" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Statement Date <span class="text-rose-500">*</span></label>
+          <input type="date" id="rfs-statement-date" required
+            class="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 min-h-[44px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="rfs-opening-balance" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Opening Balance (KES) <span class="text-rose-500">*</span></label>
+            <input type="number" id="rfs-opening-balance" step="0.01" min="0" required placeholder="0.00" oninput="recalcFundStatementClosingBalance()"
+              class="w-full px-3 py-2 text-xs font-mono tabular-nums text-right bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 min-h-[44px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+          </div>
+          <div>
+            <label for="rfs-deposits" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Deposits (KES)</label>
+            <input type="number" id="rfs-deposits" step="0.01" min="0" value="0" placeholder="0.00" oninput="recalcFundStatementClosingBalance()"
+              class="w-full px-3 py-2 text-xs font-mono tabular-nums text-right bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 min-h-[44px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+          </div>
+          <div>
+            <label for="rfs-withdrawals" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Withdrawals (KES)</label>
+            <input type="number" id="rfs-withdrawals" step="0.01" min="0" value="0" placeholder="0.00" oninput="recalcFundStatementClosingBalance()"
+              class="w-full px-3 py-2 text-xs font-mono tabular-nums text-right bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 min-h-[44px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+          </div>
+          <div>
+            <label for="rfs-net-yield" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Net Yield (KES)</label>
+            <input type="number" id="rfs-net-yield" step="0.01" value="0" placeholder="0.00" oninput="recalcFundStatementClosingBalance()"
+              class="w-full px-3 py-2 text-xs font-mono tabular-nums text-right bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 min-h-[44px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="rfs-closing-balance" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Closing Balance (KES) <span class="text-rose-500">*</span></label>
+            <span class="text-[10px] text-slate-400 dark:text-slate-500">Auto-computed (editable)</span>
+          </div>
+          <input type="number" id="rfs-closing-balance" step="0.01" required placeholder="0.00"
+            class="w-full px-3 py-2 text-xs font-mono font-semibold tabular-nums text-right bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 min-h-[44px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+        </div>
+
+        <div>
+          <label for="rfs-notes" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Notes <span class="text-slate-400 dark:text-slate-500 font-normal">(optional)</span></label>
+          <input type="text" id="rfs-notes" placeholder="Optional statement reference or remarks..."
+            class="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 min-h-[44px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+        </div>
+
+        <!-- Footer -->
+        <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+          <button type="button" onclick="closeRecordFundStatementModal()"
+            class="min-h-[44px] sm:min-h-[38px] px-4 py-2 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm transition-colors whitespace-nowrap">
+            Cancel
+          </button>
+          <button type="submit" id="rfs-submit-btn"
+            class="min-h-[44px] sm:min-h-[38px] px-4 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 text-xs font-semibold rounded-lg shadow-sm transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5">
+            <i class="fas fa-save text-xs"></i> <span>Save Statement</span>
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 </div>

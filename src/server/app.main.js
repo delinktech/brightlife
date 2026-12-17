@@ -314,6 +314,8 @@ function dispatchHeadlessAction_(action, payload) {
       return typeof addLoanRepayment === "function" ? addLoanRepayment(p) : { success: false, error: "addLoanRepayment unavailable" };
     case "markInvestmentCashflowPaid":
       return typeof markInvestmentCashflowPaid === "function" ? markInvestmentCashflowPaid(p) : { success: false, error: "markInvestmentCashflowPaid unavailable" };
+    case "recordFundStatement":
+      return typeof recordFundStatement === "function" ? recordFundStatement(p) : { success: false, error: "recordFundStatement unavailable" };
     case "getLoanStatementData":
       return typeof getLoanStatementData === "function" ? getLoanStatementData(p.loanId || p.id) : { success: false, error: "getLoanStatementData unavailable" };
     case "getBorrowerLoanEligibility":

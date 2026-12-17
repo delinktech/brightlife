@@ -21,6 +21,7 @@ const SHEETS = Object.freeze({
   ROLES: "Roles",
   AUDIT_LOG: "Audit Log",
   CONSTANTS: "Constants",
+  FUND_STATEMENTS: "Fund Statements",
   CIC_STATEMENT: "CIC Statement",
   EQUITY_STATEMENT: "Equity Statement",
   SUMMARY_KPIS: "Summary KPIs",

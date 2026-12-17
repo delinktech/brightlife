@@ -812,14 +812,14 @@ function computeLiquiditySummary_(ss, totalSavings, totalLoans) {
   // Fallback Tier 2: Latest CIC Statement closing balance per channel if Accounts yielded no balance
   if (totalStatementCash === 0) {
     try {
-      const fundSheet = getSheetByNameInsensitive_(ss, SHEETS.CIC_STATEMENT);
+      const fundSheet = getSheetByNameInsensitive_(ss, SHEETS.FUND_STATEMENTS) || getSheetByNameInsensitive_(ss, SHEETS.CIC_STATEMENT);
       if (fundSheet && fundSheet.getLastRow() > 1) {
         const fRows = typeof getSheetValuesCached_ === "function" ? getSheetValuesCached_(ss, fundSheet) : fundSheet.getDataRange().getValues();
         if (fRows.length > 1) {
           const fCol = getHeaderMap_(fRows[0]);
           const closingCol = fCol["Closing Balance"];
           const dateCol = fCol["Statement Date"];
-          const channelCol = fCol["Fund Channel"];
+          const channelCol = fCol["Fund"] !== undefined ? fCol["Fund"] : fCol["Fund Channel"];
           if (closingCol !== undefined) {
             const latestByChannel = {};
             for (let f = 1; f < fRows.length; f++) {
@@ -827,7 +827,7 @@ function computeLiquiditySummary_(ss, totalSavings, totalLoans) {
               const rawClosing = fRow[closingCol];
               if (rawClosing === "" || rawClosing === undefined || rawClosing === null) continue;
               const closingBal = Number(rawClosing) || 0;
-              const channelName = channelCol !== undefined ? String(fRow[channelCol] || "Fund").trim() : "Fund";
+              const channelName = channelCol !== undefined ? String(fRow[channelCol] || "CIC MMF").trim() : "CIC MMF";
               const rawDate = dateCol !== undefined ? fRow[dateCol] : null;
               const parsedDate = rawDate instanceof Date ? rawDate : (rawDate ? new Date(rawDate) : null);
               const ts = parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate.getTime() : 0;
@@ -1053,7 +1053,7 @@ function buildInvestmentHomeCharts_(tz, now, effectiveRange, rangeBounds) {
 
   let fundYieldInflow = 0;
   try {
-    const fundSheet = getSheetByNameInsensitive_(ss, SHEETS.CIC_STATEMENT);
+    const fundSheet = getSheetByNameInsensitive_(ss, SHEETS.FUND_STATEMENTS) || getSheetByNameInsensitive_(ss, SHEETS.CIC_STATEMENT);
     if (fundSheet && fundSheet.getLastRow() > 1) {
       const fv = typeof getSheetValuesCached_ === "function" ? getSheetValuesCached_(ss, fundSheet) : fundSheet.getDataRange().getValues();
       if (fv.length > 1) {
@@ -1655,7 +1655,7 @@ function buildIncomeStatement_(ss, tz, now, effectiveRange, rangeBounds, portfol
 
   // 2a. CIC MMF & CIC Statement Net Yield in range
   try {
-    const fundSheet = getSheetByNameInsensitive_(spreadsheet, SHEETS.CIC_STATEMENT);
+    const fundSheet = getSheetByNameInsensitive_(spreadsheet, SHEETS.FUND_STATEMENTS) || getSheetByNameInsensitive_(spreadsheet, SHEETS.CIC_STATEMENT);
     if (fundSheet && fundSheet.getLastRow() > 1) {
       const fRows = typeof getSheetValuesCached_ === "function" ? getSheetValuesCached_(spreadsheet, fundSheet) : fundSheet.getDataRange().getValues();
       if (fRows.length > 1) {

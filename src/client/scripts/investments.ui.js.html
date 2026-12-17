@@ -443,4 +443,99 @@
     else cls += "bg-slate-100 text-slate-700";
     return '<span class="' + cls + '" title="' + (title || "").replace(/"/g, "&quot;") + '">' + text + "</span>";
   }
+
+  function openRecordFundStatementModal() {
+    if (!canWriteInvestments()) {
+      if (typeof showToast === "function") {
+        showToast("You do not have permission to record fund statements.", "error");
+      }
+      return;
+    }
+    var form = document.getElementById("record-fund-statement-form");
+    if (form) form.reset();
+
+    var dateEl = document.getElementById("rfs-statement-date");
+    if (dateEl && !dateEl.value) {
+      dateEl.value = new Date().toISOString().slice(0, 10);
+    }
+    recalcFundStatementClosingBalance();
+
+    var modal = document.getElementById("recordFundStatementModal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  function closeRecordFundStatementModal() {
+    var modal = document.getElementById("recordFundStatementModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function recalcFundStatementClosingBalance() {
+    var opening = parseFloat((document.getElementById("rfs-opening-balance") || {}).value) || 0;
+    var deposits = parseFloat((document.getElementById("rfs-deposits") || {}).value) || 0;
+    var withdrawals = parseFloat((document.getElementById("rfs-withdrawals") || {}).value) || 0;
+    var netYield = parseFloat((document.getElementById("rfs-net-yield") || {}).value) || 0;
+    var closing = opening + deposits - withdrawals + netYield;
+    var closingEl = document.getElementById("rfs-closing-balance");
+    if (closingEl) {
+      closingEl.value = Number.isFinite(closing) ? closing.toFixed(2) : "0.00";
+    }
+  }
+
+  function submitFundStatement(e) {
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
+    if (!canWriteInvestments()) {
+      if (typeof showToast === "function") {
+        showToast("You do not have permission to record fund statements.", "error");
+      }
+      return;
+    }
+
+    var submitBtn = document.getElementById("rfs-submit-btn");
+    var originalHtml = submitBtn ? submitBtn.innerHTML : "";
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin text-xs"></i> <span>Saving...</span>';
+    }
+
+    var payload = {
+      fund: (document.getElementById("rfs-fund") || {}).value || "",
+      period: ((document.getElementById("rfs-period") || {}).value || "").trim(),
+      statementDate: (document.getElementById("rfs-statement-date") || {}).value || "",
+      openingBalance: parseFloat((document.getElementById("rfs-opening-balance") || {}).value) || 0,
+      deposits: parseFloat((document.getElementById("rfs-deposits") || {}).value) || 0,
+      withdrawals: parseFloat((document.getElementById("rfs-withdrawals") || {}).value) || 0,
+      netYield: parseFloat((document.getElementById("rfs-net-yield") || {}).value) || 0,
+      closingBalance: parseFloat((document.getElementById("rfs-closing-balance") || {}).value) || 0,
+      notes: ((document.getElementById("rfs-notes") || {}).value || "").trim()
+    };
+
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = originalHtml;
+        }
+        if (res && res.success === false) {
+          if (typeof showToast === "function") {
+            showToast(res.message || "Failed to record fund statement.", "error");
+          }
+          return;
+        }
+        closeRecordFundStatementModal();
+        if (typeof showToast === "function") {
+          showToast("Fund statement recorded.", "success");
+        }
+        loadInvestments(invPage, true);
+      })
+      .withFailureHandler(function (err) {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = originalHtml;
+        }
+        if (typeof showToast === "function") {
+          showToast((err && err.message) ? err.message : "Failed to record fund statement.", "error");
+        }
+      })
+      .recordFundStatement(payload);
+  }
 </script>
