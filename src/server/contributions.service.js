@@ -27,7 +27,7 @@ function validateContributionInput_(data, values, col, opts) {
     throw new Error("Reference / Transaction ID is required for " + mode + " transactions.");
   }
 
-  if (tid && col["Transaction ID"] !== undefined && Array.isArray(values)) {
+  if (tid && !options.skipTidDuplicateCheck && col["Transaction ID"] !== undefined && Array.isArray(values)) {
     const tidLower = tid.toLowerCase();
     const statusIdx = col["Status"];
     for (let r = 1; r < values.length; r++) {
@@ -75,7 +75,8 @@ function saveContribution(data) {
       tid: data && data.tid,
     },
     values,
-    col
+    col,
+    { skipTidDuplicateCheck: Boolean(data && data.skipTidDuplicateCheck) }
   );
 
   const newRow = new Array(headers.length).fill("");
@@ -107,6 +108,9 @@ function saveContribution(data) {
   if (modeCol !== undefined) newRow[modeCol] = data.mode || data.channel || "";
   newRow[col["Transaction ID"]] = data.tid || "";
   if (typeCol !== undefined) newRow[typeCol] = data.type || "Monthly Contribution";
+  if (col["Notes"] !== undefined && data.notes) {
+    newRow[col["Notes"]] = String(data.notes);
+  }
 
   // Financial Governance: Tag as Pending unless entered by verified admin/treasurer with explicit approval
   const session = requireAccess_();
@@ -338,6 +342,191 @@ function saveSplitTransaction(data) {
     loanTid: loanTid,
     savingsResult: savingsResult,
     loanResult: loanResult,
+  };
+}
+
+/**
+ * Atomically records a single lump-sum deposit split across multiple members and/or
+ * contribution types (e.g. Monthly Contribution + Loan Repayment), sharing one Transaction Code.
+ *
+ * @param {Object} payload
+ *   { payerMemberId?, payerName?, totalAmount, date, depositChannel, transactionCode, notes?,
+ *     allowExistingSplitBatch?, autoApprove?,
+ *     allocations: Array<{ memberId, memberName?, type, amount, loanId? }> }
+ */
+function recordMultiMemberContribution(payload) {
+  requirePermission_("contributionsWrite");
+
+  if (!payload || typeof payload !== "object") {
+    throw new Error("Multi-member contribution payload is required.");
+  }
+
+  const allocations = Array.isArray(payload.allocations) ? payload.allocations : [];
+  if (allocations.length < 1) {
+    throw new Error("At least one member allocation is required.");
+  }
+
+  const totalAmount = Number(payload.totalAmount);
+  if (!isFinite(totalAmount) || totalAmount <= 0) {
+    throw new Error("Total amount must be greater than zero.");
+  }
+
+  const rawDate = payload.date ? new Date(payload.date) : null;
+  if (!rawDate || isNaN(rawDate.getTime())) {
+    throw new Error("A valid transaction date is required.");
+  }
+
+  const depositChannel = String(payload.depositChannel || payload.mode || payload.channel || "").trim();
+  if (!depositChannel) {
+    throw new Error("Deposit channel is required.");
+  }
+
+  const transactionCode = String(payload.transactionCode || payload.tid || "").trim().toUpperCase();
+  const isCashOrOffset = depositChannel.toLowerCase() === "cash" || depositChannel.toLowerCase().indexOf("offset") !== -1;
+  if (!isCashOrOffset && !transactionCode) {
+    throw new Error("Transaction Code is required for " + depositChannel + " transactions.");
+  }
+
+  let allocSum = 0;
+  let hasLoanRepayment = false;
+  for (let i = 0; i < allocations.length; i++) {
+    const alloc = allocations[i] || {};
+    const mId = String(alloc.memberId || "").trim();
+    const mName = String(alloc.memberName || "").trim();
+    if (!mId && !mName) {
+      throw new Error("Allocation #" + (i + 1) + " is missing memberId or memberName.");
+    }
+    const amt = Number(alloc.amount);
+    if (!isFinite(amt) || amt <= 0) {
+      throw new Error("Allocation #" + (i + 1) + " amount must be greater than zero.");
+    }
+    const allocType = String(alloc.type || "Monthly Contribution").trim();
+    if (allocType === "Loan Repayment") {
+      hasLoanRepayment = true;
+      if (!String(alloc.loanId || "").trim()) {
+        throw new Error("Allocation #" + (i + 1) + " requires loanId for Loan Repayment.");
+      }
+    }
+    allocSum += amt;
+  }
+
+  if (Math.abs(allocSum - totalAmount) >= 0.01) {
+    throw new Error(
+      "Allocation sum (KES " + allocSum.toLocaleString() +
+      ") must equal Total Amount (KES " + totalAmount.toLocaleString() + ")."
+    );
+  }
+
+  if (hasLoanRepayment) {
+    requirePermission_("loanPayment");
+  }
+
+  const ss = getSpreadsheet_();
+  let sheet = ss.getSheetByName(SHEETS.CONTRIBUTIONS);
+  const range = ss.getRangeByName("BL_CONTRIBUTIONS");
+  if (range) sheet = range.getSheet();
+  if (!sheet) throw new Error("Contributions sheet not found.");
+
+  const values = sheet.getDataRange().getValues();
+  const col = getHeaderMap_(values[0]);
+
+  // Reject if transactionCode already exists in the sheet prior to this batch,
+  // unless explicitly flagged as a split batch.
+  if (transactionCode && !payload.allowExistingSplitBatch && col["Transaction ID"] !== undefined) {
+    const tidLower = transactionCode.toLowerCase();
+    const statusIdx = col["Status"];
+    for (let r = 1; r < values.length; r++) {
+      const rowTid = String(values[r][col["Transaction ID"]] || "").trim().toLowerCase();
+      if (!rowTid || rowTid !== tidLower) continue;
+      const rowStatus = statusIdx !== undefined ? String(values[r][statusIdx] || "").trim().toLowerCase() : "";
+      if (rowStatus !== "rejected" && rowStatus !== "cancelled") {
+        throw new Error("Duplicate Reference / Transaction ID '" + transactionCode + "' already exists in the ledger.");
+      }
+    }
+  }
+
+  const payerMemberId = String(payload.payerMemberId || "").trim();
+  const payerName = String(payload.payerName || "").trim();
+  const baseNotes = String(payload.notes || "").trim();
+  const results = [];
+
+  for (let i = 0; i < allocations.length; i++) {
+    const alloc = allocations[i];
+    const mId = String(alloc.memberId || "").trim();
+    const mName = String(alloc.memberName || "").trim();
+    const allocType = String(alloc.type || "Monthly Contribution").trim();
+    const amt = Number(alloc.amount);
+
+    const payerDiffers = Boolean(
+      (payerMemberId && mId && payerMemberId.toLowerCase() !== mId.toLowerCase()) ||
+      (!payerMemberId && payerName && mName && payerName.toLowerCase() !== mName.toLowerCase())
+    );
+    const payerTag = payerDiffers ? ("Paid by " + (payerName || payerMemberId)) : "";
+    const allocNotes = [baseNotes, payerTag].filter(Boolean).join(" | ");
+
+    if (allocType === "Loan Repayment") {
+      if (typeof processLoanPayment !== "function") {
+        throw new Error("processLoanPayment service is unavailable.");
+      }
+      const loanRes = processLoanPayment({
+        borrower: mName || mId,
+        memberId: mId,
+        loanId: String(alloc.loanId || "").trim(),
+        date: payload.date,
+        amount: amt,
+        mode: depositChannel,
+        tid: transactionCode,
+        notes: allocNotes,
+      });
+      if (!loanRes || !loanRes.success) {
+        throw new Error((loanRes && loanRes.error) || ("Failed to record loan repayment for " + (mName || mId) + "."));
+      }
+      results.push({ memberId: mId, type: allocType, amount: amt, loanId: alloc.loanId, result: loanRes });
+    } else {
+      const savRes = saveContribution({
+        date: payload.date,
+        amount: amt,
+        memberName: mName,
+        memberId: mId,
+        mode: depositChannel,
+        tid: transactionCode,
+        type: allocType,
+        notes: allocNotes,
+        autoApprove: payload.autoApprove,
+        skipTidDuplicateCheck: true,
+      });
+      if (!savRes || !savRes.success) {
+        throw new Error((savRes && savRes.error) || ("Failed to record contribution for " + (mName || mId) + "."));
+      }
+      results.push({ memberId: mId, type: allocType, amount: amt, result: savRes });
+    }
+  }
+
+  if (typeof appendAuditLog_ === "function") {
+    appendAuditLog_(
+      "contribution.multi_split_create",
+      "Contribution",
+      payerMemberId || String(allocations[0].memberId || ""),
+      "Multi-Member Split (" + (transactionCode || depositChannel) + ") — " + allocations.length + " allocations, KES " + totalAmount,
+      JSON.stringify({
+        payerMemberId: payerMemberId,
+        payerName: payerName,
+        totalAmount: totalAmount,
+        depositChannel: depositChannel,
+        transactionCode: transactionCode,
+        count: allocations.length,
+        allocations: allocations,
+      })
+    );
+  }
+  clearDashboardCache_();
+
+  return {
+    success: true,
+    transactionCode: transactionCode,
+    totalAmount: totalAmount,
+    count: allocations.length,
+    results: results,
   };
 }
 

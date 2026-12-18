@@ -300,6 +300,8 @@ function dispatchHeadlessAction_(action, payload) {
       return typeof addContribution === "function" ? addContribution(p) : { success: false, error: "addContribution unavailable" };
     case "saveSplitTransaction":
       return typeof saveSplitTransaction === "function" ? saveSplitTransaction(p) : { success: false, error: "saveSplitTransaction unavailable" };
+    case "recordMultiMemberContribution":
+      return typeof recordMultiMemberContribution === "function" ? recordMultiMemberContribution(p) : { success: false, error: "recordMultiMemberContribution unavailable" };
     case "updateContributionStatus":
       return typeof updateContributionStatus === "function" ? updateContributionStatus(p.id, p.status) : { success: false, error: "updateContributionStatus unavailable" };
 

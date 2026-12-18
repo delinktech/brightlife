@@ -225,8 +225,20 @@
         </div>
       </div>
 
+      <!-- Multi-Member / Paying for Someone Else Toggle -->
+      <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/50 px-3.5 py-2.5">
+        <label for="c-multi-member-toggle" class="flex items-center justify-between gap-3 cursor-pointer select-none">
+          <div class="min-w-0">
+            <span class="block text-xs font-semibold text-slate-800 dark:text-slate-100">Paying for someone else / Split across members</span>
+            <span class="block text-[11px] text-slate-500 dark:text-slate-400">Allocate a single receipt across multiple members or loan facilities</span>
+          </div>
+          <input type="checkbox" id="c-multi-member-toggle" onchange="onMultiMemberToggleChanged()"
+            class="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 focus:ring-sky-500/30 cursor-pointer shrink-0" />
+        </label>
+      </div>
+
       <!-- Transaction Type (Positioned directly after Member & SMS Helper) -->
-      <div>
+      <div id="c-type-wrapper">
         <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Transaction Type</label>
         <div id="select-ctype-wrapper" data-shadcn-select class="relative">
           <input type="hidden" id="c-type" value="Monthly Contribution" />
@@ -285,6 +297,46 @@
         </div>
       </div>
 
+      <!-- Multi-Member Allocation Builder (Appears when Multi-Member Toggle is ON) -->
+      <div id="c-multi-member-wrapper" class="hidden rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20 p-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-xs font-bold text-slate-900 dark:text-white">Multi-Member Allocation Builder</span>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Sum of allocations must equal Total Received</p>
+          </div>
+          <span id="c-multi-status-badge" class="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+            Enter allocations
+          </span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 rounded-lg bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-2.5 text-[11px]">
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Received</span>
+            <span id="c-multi-total-received" class="font-mono tabular-nums font-bold text-slate-900 dark:text-white">KSh 0.00</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Allocated Sum</span>
+            <span id="c-multi-allocated-sum" class="font-mono tabular-nums font-bold text-slate-900 dark:text-white">KSh 0.00</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Remaining</span>
+            <span id="c-multi-remaining" class="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">KSh 0.00</span>
+          </div>
+        </div>
+
+        <div id="c-multi-allocations-list" class="space-y-2.5"></div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="addMultiAllocationRow()"
+            class="min-h-[38px] px-3 py-1.5 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm transition-colors inline-flex items-center gap-1.5">
+            <i class="fas fa-plus text-[10px]"></i>
+            <span>Add Allocation</span>
+          </button>
+          <input type="text" id="c-multi-notes" placeholder="Optional notes (e.g. Paid by spouse)"
+            class="flex-1 min-w-0 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none" />
+        </div>
+      </div>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
           <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Transaction Date</label>
@@ -300,7 +352,7 @@
           <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
             <span id="c-amount-label">Amount (KSh)</span>
           </label>
-          <input type="number" id="c-amount" step="0.01" min="0.01" required placeholder="0.00" oninput="recalcContributionSplit()"
+          <input type="number" id="c-amount" step="0.01" min="0.01" required placeholder="0.00" oninput="recalcContributionSplit(); recalcMultiMemberAllocations();"
             class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-medium text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none">
         </div>
       </div>
@@ -337,6 +389,46 @@
             <span>2. Loan Payment (<span id="c-prev-ln-ref">REF-LN</span>)</span>
             <span id="c-prev-ln-amt" class="font-semibold text-slate-800 dark:text-slate-100">KSh 0.00</span>
           </div>
+        </div>
+      </div>
+
+      <!-- Multi-Member Allocation Builder (Appears when Multi-Member Toggle is ON) -->
+      <div id="c-multi-member-wrapper" class="hidden rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20 p-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-xs font-bold text-slate-900 dark:text-white">Multi-Member Allocation Builder</span>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Sum of allocations must equal Total Received</p>
+          </div>
+          <span id="c-multi-status-badge" class="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+            Enter allocations
+          </span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 rounded-lg bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-2.5 text-[11px]">
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Received</span>
+            <span id="c-multi-total-received" class="font-mono tabular-nums font-bold text-slate-900 dark:text-white">KSh 0.00</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Allocated Sum</span>
+            <span id="c-multi-allocated-sum" class="font-mono tabular-nums font-bold text-slate-900 dark:text-white">KSh 0.00</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Remaining</span>
+            <span id="c-multi-remaining" class="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">KSh 0.00</span>
+          </div>
+        </div>
+
+        <div id="c-multi-allocations-list" class="space-y-2.5"></div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="addMultiAllocationRow()"
+            class="min-h-[38px] px-3 py-1.5 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm transition-colors inline-flex items-center gap-1.5">
+            <i class="fas fa-plus text-[10px]"></i>
+            <span>Add Allocation</span>
+          </button>
+          <input type="text" id="c-multi-notes" placeholder="Optional notes (e.g. Paid by spouse)"
+            class="flex-1 min-w-0 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none" />
         </div>
       </div>
 

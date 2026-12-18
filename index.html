@@ -7357,8 +7357,20 @@
         </div>
       </div>
 
+      <!-- Multi-Member / Paying for Someone Else Toggle -->
+      <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/50 px-3.5 py-2.5">
+        <label for="c-multi-member-toggle" class="flex items-center justify-between gap-3 cursor-pointer select-none">
+          <div class="min-w-0">
+            <span class="block text-xs font-semibold text-slate-800 dark:text-slate-100">Paying for someone else / Split across members</span>
+            <span class="block text-[11px] text-slate-500 dark:text-slate-400">Allocate a single receipt across multiple members or loan facilities</span>
+          </div>
+          <input type="checkbox" id="c-multi-member-toggle" onchange="onMultiMemberToggleChanged()"
+            class="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 focus:ring-sky-500/30 cursor-pointer shrink-0" />
+        </label>
+      </div>
+
       <!-- Transaction Type (Positioned directly after Member & SMS Helper) -->
-      <div>
+      <div id="c-type-wrapper">
         <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Transaction Type</label>
         <div id="select-ctype-wrapper" data-shadcn-select class="relative">
           <input type="hidden" id="c-type" value="Monthly Contribution" />
@@ -7417,6 +7429,46 @@
         </div>
       </div>
 
+      <!-- Multi-Member Allocation Builder (Appears when Multi-Member Toggle is ON) -->
+      <div id="c-multi-member-wrapper" class="hidden rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20 p-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-xs font-bold text-slate-900 dark:text-white">Multi-Member Allocation Builder</span>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Sum of allocations must equal Total Received</p>
+          </div>
+          <span id="c-multi-status-badge" class="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+            Enter allocations
+          </span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 rounded-lg bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-2.5 text-[11px]">
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Received</span>
+            <span id="c-multi-total-received" class="font-mono tabular-nums font-bold text-slate-900 dark:text-white">KSh 0.00</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Allocated Sum</span>
+            <span id="c-multi-allocated-sum" class="font-mono tabular-nums font-bold text-slate-900 dark:text-white">KSh 0.00</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Remaining</span>
+            <span id="c-multi-remaining" class="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">KSh 0.00</span>
+          </div>
+        </div>
+
+        <div id="c-multi-allocations-list" class="space-y-2.5"></div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="addMultiAllocationRow()"
+            class="min-h-[38px] px-3 py-1.5 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm transition-colors inline-flex items-center gap-1.5">
+            <i class="fas fa-plus text-[10px]"></i>
+            <span>Add Allocation</span>
+          </button>
+          <input type="text" id="c-multi-notes" placeholder="Optional notes (e.g. Paid by spouse)"
+            class="flex-1 min-w-0 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none" />
+        </div>
+      </div>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
           <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Transaction Date</label>
@@ -7432,7 +7484,7 @@
           <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
             <span id="c-amount-label">Amount (KSh)</span>
           </label>
-          <input type="number" id="c-amount" step="0.01" min="0.01" required placeholder="0.00" oninput="recalcContributionSplit()"
+          <input type="number" id="c-amount" step="0.01" min="0.01" required placeholder="0.00" oninput="recalcContributionSplit(); recalcMultiMemberAllocations();"
             class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-medium text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none">
         </div>
       </div>
@@ -7469,6 +7521,46 @@
             <span>2. Loan Payment (<span id="c-prev-ln-ref">REF-LN</span>)</span>
             <span id="c-prev-ln-amt" class="font-semibold text-slate-800 dark:text-slate-100">KSh 0.00</span>
           </div>
+        </div>
+      </div>
+
+      <!-- Multi-Member Allocation Builder (Appears when Multi-Member Toggle is ON) -->
+      <div id="c-multi-member-wrapper" class="hidden rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20 p-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-xs font-bold text-slate-900 dark:text-white">Multi-Member Allocation Builder</span>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Sum of allocations must equal Total Received</p>
+          </div>
+          <span id="c-multi-status-badge" class="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+            Enter allocations
+          </span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 rounded-lg bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-2.5 text-[11px]">
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Received</span>
+            <span id="c-multi-total-received" class="font-mono tabular-nums font-bold text-slate-900 dark:text-white">KSh 0.00</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Allocated Sum</span>
+            <span id="c-multi-allocated-sum" class="font-mono tabular-nums font-bold text-slate-900 dark:text-white">KSh 0.00</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Remaining</span>
+            <span id="c-multi-remaining" class="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">KSh 0.00</span>
+          </div>
+        </div>
+
+        <div id="c-multi-allocations-list" class="space-y-2.5"></div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="addMultiAllocationRow()"
+            class="min-h-[38px] px-3 py-1.5 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm transition-colors inline-flex items-center gap-1.5">
+            <i class="fas fa-plus text-[10px]"></i>
+            <span>Add Allocation</span>
+          </button>
+          <input type="text" id="c-multi-notes" placeholder="Optional notes (e.g. Paid by spouse)"
+            class="flex-1 min-w-0 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none" />
         </div>
       </div>
 
@@ -15689,6 +15781,17 @@
   }
 
   function fetchActiveLoansForContributionMember(name, id) {
+    const multiToggle = document.getElementById("c-multi-member-toggle");
+    if (multiToggle) multiToggle.checked = false;
+    const multiWrapper = document.getElementById("c-multi-member-wrapper");
+    if (multiWrapper) multiWrapper.classList.add("hidden");
+    const typeWrapper = document.getElementById("c-type-wrapper");
+    if (typeWrapper) typeWrapper.classList.remove("hidden");
+    const multiList = document.getElementById("c-multi-allocations-list");
+    if (multiList) multiList.innerHTML = "";
+    const multiNotes = document.getElementById("c-multi-notes");
+    if (multiNotes) multiNotes.value = "";
+
     const loanWrapper = document.getElementById("c-loan-select-wrapper");
     const trigger = document.getElementById("c-loan-trigger");
     const badge = document.getElementById("c-loan-count-badge");
@@ -15936,6 +16039,17 @@
   }
 
   function onContributionTypeChanged(newType) {
+    const multiToggle = document.getElementById("c-multi-member-toggle");
+    if (multiToggle) multiToggle.checked = false;
+    const multiWrapper = document.getElementById("c-multi-member-wrapper");
+    if (multiWrapper) multiWrapper.classList.add("hidden");
+    const typeWrapper = document.getElementById("c-type-wrapper");
+    if (typeWrapper) typeWrapper.classList.remove("hidden");
+    const multiList = document.getElementById("c-multi-allocations-list");
+    if (multiList) multiList.innerHTML = "";
+    const multiNotes = document.getElementById("c-multi-notes");
+    if (multiNotes) multiNotes.value = "";
+
     const loanWrapper = document.getElementById("c-loan-select-wrapper");
     const splitWrapper = document.getElementById("c-split-wrapper");
     const amountLabel = document.getElementById("c-amount-label");
@@ -16004,6 +16118,17 @@
     document.getElementById("c-member-search").value = "";
     setShadcnSelectValue("select-cmode-wrapper", "Equity Bank");
     setShadcnSelectValue("select-ctype-wrapper", "Monthly Contribution");
+
+    const multiToggle = document.getElementById("c-multi-member-toggle");
+    if (multiToggle) multiToggle.checked = false;
+    const multiWrapper = document.getElementById("c-multi-member-wrapper");
+    if (multiWrapper) multiWrapper.classList.add("hidden");
+    const typeWrapper = document.getElementById("c-type-wrapper");
+    if (typeWrapper) typeWrapper.classList.remove("hidden");
+    const multiList = document.getElementById("c-multi-allocations-list");
+    if (multiList) multiList.innerHTML = "";
+    const multiNotes = document.getElementById("c-multi-notes");
+    if (multiNotes) multiNotes.value = "";
 
     const loanWrapper = document.getElementById("c-loan-select-wrapper");
     if (loanWrapper) loanWrapper.classList.add("hidden");
@@ -16135,8 +16260,293 @@
     };
   }
 
+  let multiAllocRowCounter = 0;
+
+  function onMultiMemberToggleChanged() {
+    const toggle = document.getElementById("c-multi-member-toggle");
+    const isMulti = !!(toggle && toggle.checked);
+    const multiWrapper = document.getElementById("c-multi-member-wrapper");
+    const typeWrapper = document.getElementById("c-type-wrapper");
+    const loanWrapper = document.getElementById("c-loan-select-wrapper");
+    const splitWrapper = document.getElementById("c-split-wrapper");
+    const amountLabel = document.getElementById("c-amount-label");
+    const submitBtn = document.getElementById("c-submit-btn");
+
+    if (isMulti) {
+      if (typeWrapper) typeWrapper.classList.add("hidden");
+      if (loanWrapper) loanWrapper.classList.add("hidden");
+      if (splitWrapper) splitWrapper.classList.add("hidden");
+      if (multiWrapper) multiWrapper.classList.remove("hidden");
+      if (amountLabel) amountLabel.innerText = "Total Received (KSh)";
+      if (submitBtn) submitBtn.innerText = "Submit Multi-Member Transaction";
+
+      const listEl = document.getElementById("c-multi-allocations-list");
+      if (listEl && listEl.children.length === 0) {
+        addMultiAllocationRow();
+      }
+      recalcMultiMemberAllocations();
+    } else {
+      if (multiWrapper) multiWrapper.classList.add("hidden");
+      if (typeWrapper) typeWrapper.classList.remove("hidden");
+      const currentType = document.getElementById("c-type") ? document.getElementById("c-type").value : "Monthly Contribution";
+      onContributionTypeChanged(currentType);
+    }
+  }
+
+  function addMultiAllocationRow() {
+    const listEl = document.getElementById("c-multi-allocations-list");
+    if (!listEl) return;
+    multiAllocRowCounter += 1;
+    const rowId = "c-multi-row-" + multiAllocRowCounter;
+
+    const members = (typeof currentMembers !== "undefined" && Array.isArray(currentMembers)) ? currentMembers : [];
+    const memberOptions = members.map(function (m) {
+      const mId = String(m.id || "");
+      const mName = String(m.name || "");
+      return '<option value="' + escapeHtmlAttr(mId) + '" data-name="' + escapeHtmlAttr(mName) + '">' + escapeHtml(mName) + ' (' + escapeHtml(mId) + ')</option>';
+    }).join("");
+
+    const row = document.createElement("div");
+    row.id = rowId;
+    row.className = "c-multi-alloc-row rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 p-2.5 space-y-2";
+    row.innerHTML =
+      '<div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">' +
+        '<div class="sm:col-span-5">' +
+          '<select class="c-alloc-member w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-sky-500" onchange="onMultiAllocMemberOrTypeChange(\'' + rowId + '\')">' +
+            '<option value="">-- Select Member --</option>' +
+            memberOptions +
+          '</select>' +
+        '</div>' +
+        '<div class="sm:col-span-4">' +
+          '<select class="c-alloc-type w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-sky-500" onchange="onMultiAllocMemberOrTypeChange(\'' + rowId + '\')">' +
+            '<option value="Monthly Contribution">Monthly Contribution</option>' +
+            '<option value="Loan Repayment">Loan Repayment</option>' +
+            '<option value="Membership Fee">Membership Fee</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="sm:col-span-2">' +
+          '<input type="number" step="0.01" min="0.01" placeholder="0.00" oninput="recalcMultiMemberAllocations()" class="c-alloc-amount w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono tabular-nums text-slate-800 dark:text-slate-100 outline-none focus:border-sky-500" />' +
+        '</div>' +
+        '<div class="sm:col-span-1 flex justify-end">' +
+          '<button type="button" onclick="removeMultiAllocationRow(\'' + rowId + '\')" title="Remove row" class="min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors">' +
+            '<i class="fas fa-trash-alt text-xs"></i>' +
+          '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="c-alloc-loan-wrap hidden">' +
+        '<select class="c-alloc-loan w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-800 dark:text-slate-100 outline-none focus:border-sky-500">' +
+          '<option value="">-- Select Loan Facility --</option>' +
+        '</select>' +
+      '</div>';
+
+    listEl.appendChild(row);
+    recalcMultiMemberAllocations();
+  }
+
+  function removeMultiAllocationRow(rowId) {
+    const row = document.getElementById(rowId);
+    if (row && row.parentNode) row.parentNode.removeChild(row);
+    recalcMultiMemberAllocations();
+  }
+
+  function onMultiAllocMemberOrTypeChange(rowId) {
+    const row = document.getElementById(rowId);
+    if (!row) return;
+    const memberSel = row.querySelector(".c-alloc-member");
+    const typeSel = row.querySelector(".c-alloc-type");
+    const loanWrap = row.querySelector(".c-alloc-loan-wrap");
+    const loanSel = row.querySelector(".c-alloc-loan");
+    if (!memberSel || !typeSel || !loanWrap || !loanSel) return;
+
+    const typeVal = typeSel.value;
+    const memberId = memberSel.value;
+    const selectedOpt = memberSel.options[memberSel.selectedIndex];
+    const memberName = selectedOpt ? (selectedOpt.getAttribute("data-name") || "") : "";
+
+    if (typeVal !== "Loan Repayment") {
+      loanWrap.classList.add("hidden");
+      loanSel.innerHTML = '<option value="">-- Select Loan Facility --</option>';
+      return;
+    }
+
+    loanWrap.classList.remove("hidden");
+    if (!memberId) {
+      loanSel.innerHTML = '<option value="">-- Select member first --</option>';
+      return;
+    }
+
+    loanSel.innerHTML = '<option value="">Loading active loans...</option>';
+    loanSel.disabled = true;
+
+    google.script.run
+      .withSuccessHandler(function (res) {
+        loanSel.disabled = false;
+        if (!res || !res.success || !res.loans || !res.loans.length) {
+          loanSel.innerHTML = '<option value="">No active loans found</option>';
+          return;
+        }
+        const opts = res.loans.map(function (l) {
+          return '<option value="' + escapeHtmlAttr(l.loanId) + '">#' + escapeHtml(l.loanId) + ' — Bal: ' + escapeHtml(formatMoney(l.balance)) + '</option>';
+        }).join("");
+        loanSel.innerHTML = (res.loans.length === 1 ? "" : '<option value="">-- Select Loan Facility --</option>') + opts;
+      })
+      .withFailureHandler(function () {
+        loanSel.disabled = false;
+        loanSel.innerHTML = '<option value="">Failed to load loans</option>';
+      })
+      .getMemberActiveLoans(memberId, memberName);
+  }
+
+  function recalcMultiMemberAllocations() {
+    const totalEl = document.getElementById("c-amount");
+    const totalReceived = parseFloat(totalEl ? totalEl.value : "0") || 0;
+    const rows = document.querySelectorAll("#c-multi-allocations-list .c-multi-alloc-row");
+    let allocatedSum = 0;
+    rows.forEach(function (row) {
+      const amtInput = row.querySelector(".c-alloc-amount");
+      allocatedSum += parseFloat(amtInput ? amtInput.value : "0") || 0;
+    });
+    const remaining = totalReceived - allocatedSum;
+
+    const totalDisp = document.getElementById("c-multi-total-received");
+    const allocDisp = document.getElementById("c-multi-allocated-sum");
+    const remDisp = document.getElementById("c-multi-remaining");
+    const badge = document.getElementById("c-multi-status-badge");
+
+    if (totalDisp) totalDisp.innerText = formatMoney(totalReceived);
+    if (allocDisp) allocDisp.innerText = formatMoney(allocatedSum);
+    if (remDisp) {
+      remDisp.innerText = formatMoney(remaining);
+      remDisp.className = "font-mono tabular-nums font-bold " + (Math.abs(remaining) < 0.01 && totalReceived > 0
+        ? "text-emerald-700 dark:text-emerald-400"
+        : (remaining < -0.01 ? "text-rose-600 dark:text-rose-400" : "text-amber-700 dark:text-amber-400"));
+    }
+
+    if (badge) {
+      if (totalReceived <= 0) {
+        badge.innerText = "Enter Total Received";
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300";
+      } else if (Math.abs(remaining) < 0.01) {
+        badge.innerText = "Balanced ✓";
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 font-semibold";
+      } else {
+        badge.innerText = remaining > 0 ? ("Unallocated: " + formatMoney(remaining)) : ("Over-allocated: " + formatMoney(Math.abs(remaining)));
+        badge.className = "text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 font-semibold";
+      }
+    }
+  }
+
+  function validateMultiMemberForm_() {
+    const payerName = document.getElementById("c-member") ? document.getElementById("c-member").value.trim() : "";
+    const payerMemberId = document.getElementById("c-member-id") ? document.getElementById("c-member-id").value.trim() : "";
+    const totalAmount = parseFloat(document.getElementById("c-amount") ? document.getElementById("c-amount").value : "0") || 0;
+    const date = document.getElementById("c-date") ? document.getElementById("c-date").value : "";
+    const depositChannel = document.getElementById("c-mode") ? document.getElementById("c-mode").value : "Equity Bank";
+    const transactionCode = document.getElementById("c-tid") ? document.getElementById("c-tid").value.trim() : "";
+    const notes = document.getElementById("c-multi-notes") ? document.getElementById("c-multi-notes").value.trim() : "";
+
+    if (!payerName || !payerMemberId) return { valid: false, error: "Please select the paying member.", focusId: "c-member-search" };
+    if (!date) return { valid: false, error: "Please select a transaction date.", focusId: "c-date" };
+    if (totalAmount <= 0) return { valid: false, error: "Total Received must be greater than 0.", focusId: "c-amount" };
+    if (depositChannel !== "Cash" && !transactionCode) return { valid: false, error: "Reference / Receipt No. is required for non-cash deposits.", focusId: "c-tid" };
+
+    const rows = document.querySelectorAll("#c-multi-allocations-list .c-multi-alloc-row");
+    if (!rows.length) return { valid: false, error: "Add at least one member allocation row." };
+
+    const allocations = [];
+    let allocatedSum = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const memberSel = row.querySelector(".c-alloc-member");
+      const typeSel = row.querySelector(".c-alloc-type");
+      const amtInput = row.querySelector(".c-alloc-amount");
+      const loanSel = row.querySelector(".c-alloc-loan");
+
+      const memberId = memberSel ? memberSel.value : "";
+      const selectedOpt = memberSel && memberSel.selectedIndex >= 0 ? memberSel.options[memberSel.selectedIndex] : null;
+      const memberName = selectedOpt ? (selectedOpt.getAttribute("data-name") || "") : "";
+      const type = typeSel ? typeSel.value : "Monthly Contribution";
+      const amount = parseFloat(amtInput ? amtInput.value : "0") || 0;
+      const loanId = loanSel ? loanSel.value : "";
+
+      if (!memberId) return { valid: false, error: "Row " + (i + 1) + ": Please select a member." };
+      if (amount <= 0) return { valid: false, error: "Row " + (i + 1) + ": Amount must be greater than 0." };
+      if (type === "Loan Repayment" && !loanId) return { valid: false, error: "Row " + (i + 1) + ": Please select a Loan ID for Loan Repayment." };
+
+      allocatedSum += amount;
+      allocations.push({ memberId: memberId, memberName: memberName, type: type, amount: amount, loanId: loanId });
+    }
+
+    if (Math.abs(allocatedSum - totalAmount) >= 0.01) {
+      return { valid: false, error: "Sum of allocations (" + formatMoney(allocatedSum) + ") must equal Total Received (" + formatMoney(totalAmount) + ")." };
+    }
+
+    return {
+      valid: true,
+      payload: {
+        payerMemberId: payerMemberId,
+        payerName: payerName,
+        totalAmount: totalAmount,
+        date: date,
+        depositChannel: depositChannel,
+        transactionCode: transactionCode,
+        notes: notes,
+        allocations: allocations
+      }
+    };
+  }
+
   document.getElementById("contributionForm").addEventListener("submit", function (e) {
     e.preventDefault();
+    const isMulti = !!(document.getElementById("c-multi-member-toggle") && document.getElementById("c-multi-member-toggle").checked);
+    if (isMulti) {
+      const multiCheck = validateMultiMemberForm_();
+      if (!multiCheck.valid) {
+        showNotification(multiCheck.error, "warning");
+        if (multiCheck.focusId) {
+          const el = document.getElementById(multiCheck.focusId);
+          if (el && typeof el.focus === "function") el.focus();
+        }
+        return;
+      }
+
+      const btn = e.submitter || document.getElementById("c-submit-btn");
+      const origLabel = btn.innerText;
+      btn.disabled = true;
+      btn.innerText = "Submitting...";
+      clearContributionSmsBox();
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          btn.disabled = false;
+          btn.innerText = origLabel || "Submit Multi-Member Transaction";
+          if (!res || !res.success) {
+            handleErr(res && res.error ? { message: res.error } : { message: "Multi-member contribution failed." });
+            return;
+          }
+          if (typeof cacheClear === "function") {
+            cacheClear("contributions_");
+            cacheClear("loans_");
+            cacheClear("loan_repayments_");
+            cacheClear("home_analytics");
+            cacheClear("personal_financials");
+            cacheClear("members_list");
+          }
+          closeContributionModal();
+          loadContributions(1, true);
+          if (typeof loadLoans === "function") loadLoans(1, true);
+          if (typeof loadLoanRepayments === "function") loadLoanRepayments(1, true);
+          if (typeof refreshDashboard === "function") refreshDashboard(true);
+          showNotification("Multi-member contribution recorded successfully.", "success");
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.innerText = origLabel || "Try Again";
+          handleErr(err);
+        })
+        .recordMultiMemberContribution(multiCheck.payload);
+      return;
+    }
     const check = validateContributionForm_();
     if (!check.valid) {
       showNotification(check.error, "warning");
