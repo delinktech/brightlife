@@ -1,5 +1,5 @@
 /** App release label (shown in sidebar). Bump when you ship meaningful changes. */
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.1.1";
 
 /** Google OAuth 2.0 Web Client ID for Headless Token Verification (Google Identity Services) */
 var GOOGLE_CLIENT_ID = "961631543108-en4e2seqgq8tkk0fs0ehl9hmsqr0itpr.apps.googleusercontent.com";
@@ -48,6 +48,7 @@ const ROLE_PERMISSIONS = Object.freeze({
   [ROLE_KEY.ADMIN]: Object.freeze({
     membersWrite: true,
     contributionsWrite: true,
+    contributionsSubmit: true,
     loanPayment: true,
     loanRequest: true,
     loanReview: true,
@@ -60,6 +61,7 @@ const ROLE_PERMISSIONS = Object.freeze({
   [ROLE_KEY.CHAIRPERSON]: Object.freeze({
     membersWrite: false,
     contributionsWrite: false,
+    contributionsSubmit: true,
     loanPayment: false,
     loanRequest: true,
     loanReview: true,
@@ -72,6 +74,7 @@ const ROLE_PERMISSIONS = Object.freeze({
   [ROLE_KEY.TREASURER]: Object.freeze({
     membersWrite: false,
     contributionsWrite: true,
+    contributionsSubmit: true,
     loanPayment: true,
     loanRequest: false,
     loanReview: false,
@@ -84,6 +87,7 @@ const ROLE_PERMISSIONS = Object.freeze({
   [ROLE_KEY.SECRETARY]: Object.freeze({
     membersWrite: true,
     contributionsWrite: false,
+    contributionsSubmit: true,
     loanPayment: false,
     loanRequest: true,
     loanReview: false,
@@ -96,6 +100,7 @@ const ROLE_PERMISSIONS = Object.freeze({
   [ROLE_KEY.MEMBER]: Object.freeze({
     membersWrite: false,
     contributionsWrite: false,
+    contributionsSubmit: true,
     loanPayment: false,
     loanRequest: true,
     loanReview: false,
@@ -108,6 +113,7 @@ const ROLE_PERMISSIONS = Object.freeze({
   [ROLE_KEY.NONE]: Object.freeze({
     membersWrite: false,
     contributionsWrite: false,
+    contributionsSubmit: false,
     loanPayment: false,
     loanRequest: false,
     loanReview: false,

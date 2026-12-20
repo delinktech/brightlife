@@ -360,6 +360,7 @@ function getPermissionsForRoleKey_(roleKey) {
     return {
       membersWrite: true,
       contributionsWrite: true,
+      contributionsSubmit: true,
       loanPayment: true,
       loanRequest: true,
       loanReview: true,
@@ -374,6 +375,7 @@ function getPermissionsForRoleKey_(roleKey) {
     return {
       membersWrite: false,
       contributionsWrite: false,
+      contributionsSubmit: true,
       loanPayment: false,
       loanRequest: true,
       loanReview: true,
@@ -388,6 +390,7 @@ function getPermissionsForRoleKey_(roleKey) {
     return {
       membersWrite: false,
       contributionsWrite: true,
+      contributionsSubmit: true,
       loanPayment: true,
       loanRequest: false,
       loanReview: false,
@@ -402,6 +405,7 @@ function getPermissionsForRoleKey_(roleKey) {
     return {
       membersWrite: true,
       contributionsWrite: false,
+      contributionsSubmit: true,
       loanPayment: false,
       loanRequest: true,
       loanReview: false,
@@ -416,6 +420,7 @@ function getPermissionsForRoleKey_(roleKey) {
     return {
       membersWrite: false,
       contributionsWrite: false,
+      contributionsSubmit: true,
       loanPayment: false,
       loanRequest: true,
       loanReview: false,
@@ -429,6 +434,7 @@ function getPermissionsForRoleKey_(roleKey) {
   return {
     membersWrite: false,
     contributionsWrite: false,
+    contributionsSubmit: false,
     loanPayment: false,
     loanRequest: false,
     loanReview: false,

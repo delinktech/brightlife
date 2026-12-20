@@ -1087,7 +1087,7 @@
   }
 
   function openContributionModal() {
-    if (!window.APP_PERMS || !window.APP_PERMS.contributionsWrite) {
+    if (!window.APP_PERMS || (!window.APP_PERMS.contributionsSubmit && !window.APP_PERMS.contributionsWrite)) {
       showNotification("You do not have permission to post transactions.", "warning");
       return;
     }

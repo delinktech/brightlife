@@ -42,7 +42,7 @@ function validateContributionInput_(data, values, col, opts) {
 }
 
 function saveContribution(data) {
-  requirePermission_("contributionsWrite");
+  requirePermission_("contributionsSubmit");
   const ss = getSpreadsheet_();
   let sheet = ss.getSheetByName(SHEETS.CONTRIBUTIONS);
   const range = ss.getRangeByName("BL_CONTRIBUTIONS");
@@ -355,7 +355,7 @@ function saveSplitTransaction(data) {
  *     allocations: Array<{ memberId, memberName?, type, amount, loanId? }> }
  */
 function recordMultiMemberContribution(payload) {
-  requirePermission_("contributionsWrite");
+  requirePermission_("contributionsSubmit");
 
   if (!payload || typeof payload !== "object") {
     throw new Error("Multi-member contribution payload is required.");
