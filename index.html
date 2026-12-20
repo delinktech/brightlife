@@ -982,6 +982,11 @@
 
           <!-- Member-Only Quick Shortcuts (visible when isMemberOnly === true) -->
           <div id="sidebar-member-links" class="hidden space-y-1">
+            <a data-page="contributions" data-require-perm="contributionsSubmit" href="javascript:void(0)" onclick="showPage('contributions'); toggleMobileMenu(false);"
+              class="nav-item hidden" aria-hidden="true">
+              <i class="fas fa-file-invoice-dollar w-4 text-center shrink-0"></i>
+              <span>Contributions</span>
+            </a>
             <a data-page="loans" href="javascript:void(0)" onclick="showPage('loans'); toggleMobileMenu(false);"
               class="nav-item">
               <i class="fas fa-hand-holding-dollar w-4 text-center shrink-0"></i>
@@ -11299,7 +11304,6 @@
 
   const STAFF_ONLY_PAGES = [
     "members",
-    "contributions",
     "investments",
     "dividends",
     "statements",
