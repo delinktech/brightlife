@@ -345,7 +345,7 @@ function recordFundStatement(payload) {
     let sheet = getSheetByNameInsensitive_(ss, SHEETS.FUND_STATEMENTS) || getSheetByNameInsensitive_(ss, SHEETS.CIC_STATEMENT);
     if (!sheet) {
       sheet = ss.insertSheet(SHEETS.FUND_STATEMENTS);
-      sheet.appendRow([
+      appendRowAfterLastColA_(sheet, [
         "Statement ID",
         "Fund",
         "Period",
@@ -382,7 +382,7 @@ function recordFundStatement(payload) {
     setIf(["Net Yield", "Net Interest"], netYield);
     setIf(["Closing Balance"], closingBalance);
     setIf(["Notes", "Remarks"], notes);
-    sheet.appendRow(row);
+    appendRowAfterLastColA_(sheet, row);
 
     // Update Accounts Statement Balance for the matching fund if closingBalance is provided
     if (hasClosing) {

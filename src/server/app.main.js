@@ -288,6 +288,8 @@ function dispatchHeadlessAction_(action, payload) {
     // Members Registry
     case "getMembersData":
       return typeof getMembersData === "function" ? getMembersData(p.page, p.limit) : { success: false, error: "getMembersData unavailable" };
+    case "getMemberDirectoryForPayment":
+      return typeof getMemberDirectoryForPayment === "function" ? getMemberDirectoryForPayment() : { success: false, error: "getMemberDirectoryForPayment unavailable" };
     case "addMember":
       return typeof addMember === "function" ? addMember(p) : { success: false, error: "addMember unavailable" };
     case "updateMember":

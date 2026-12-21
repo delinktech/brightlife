@@ -206,12 +206,12 @@ function getOrCreateAuditSheet_() {
   ];
   if (!sheet) {
     sheet = ss.insertSheet(SHEETS.AUDIT_LOG);
-    sheet.appendRow(requiredHeaders);
+    appendRowAfterLastColA_(sheet, requiredHeaders);
     sheet.setFrozenRows(1);
     return sheet;
   }
   if (sheet.getLastRow() < 1) {
-    sheet.appendRow(requiredHeaders);
+    appendRowAfterLastColA_(sheet, requiredHeaders);
     sheet.setFrozenRows(1);
     return sheet;
   }
@@ -258,7 +258,7 @@ function upgradeAuditLogSchemaAndHashChain_(ss) {
 
   const lastRow = sheet.getLastRow();
   if (lastRow < 1) {
-    sheet.appendRow(requiredHeaders);
+    appendRowAfterLastColA_(sheet, requiredHeaders);
     sheet.setFrozenRows(1);
     return { upgraded: true, totalRowsSealed: 0 };
   }
@@ -413,7 +413,7 @@ function appendAuditLog_(action, entity, entityId, summary, detailsJson) {
       detailsStr
     );
 
-    sheet.appendRow([
+    appendRowAfterLastColA_(sheet, [
       ts,
       email,
       action,
@@ -762,7 +762,7 @@ function archiveOldAuditLogs_(retentionDays) {
   let archiveSheet = getSheetByNameInsensitive_(ss, archiveSheetName);
   if (!archiveSheet) {
     archiveSheet = ss.insertSheet(archiveSheetName);
-    archiveSheet.appendRow(headers);
+    appendRowAfterLastColA_(archiveSheet, headers);
     archiveSheet.setFrozenRows(1);
     try {
       archiveSheet.setTabColor("#94a3b8");
@@ -1087,7 +1087,7 @@ function runSchemaMigrationAddMemberIds_() {
     let repSheet = ss.getSheetByName(SHEETS.LOAN_REPAYMENTS);
     if (!repSheet) {
       repSheet = ss.insertSheet(SHEETS.LOAN_REPAYMENTS);
-      repSheet.appendRow([
+      appendRowAfterLastColA_(repSheet, [
         "Payment ID",
         "Loan ID",
         "Payment Date",
@@ -1402,7 +1402,7 @@ function setupCicStatementSchema_(ss) {
   ];
 
   if (fundSheet.getLastRow() < 1) {
-    fundSheet.appendRow(requiredHeaders);
+    appendRowAfterLastColA_(fundSheet, requiredHeaders);
     fundSheet.setFrozenRows(1);
   } else {
     const vals = fundSheet.getDataRange().getValues();
@@ -1458,7 +1458,7 @@ function setupCicStatementSchema_(ss) {
     ];
 
     initialRows.forEach(function(row) {
-      fundSheet.appendRow(row);
+      appendRowAfterLastColA_(fundSheet, row);
     });
   }
 
@@ -1520,7 +1520,7 @@ function setupEquityStatementSchema_(ss) {
   ];
 
   if (eqSheet.getLastRow() < 1) {
-    eqSheet.appendRow(requiredHeaders);
+    appendRowAfterLastColA_(eqSheet, requiredHeaders);
     eqSheet.setFrozenRows(1);
   } else {
     const vals = eqSheet.getDataRange().getValues();
@@ -1559,7 +1559,7 @@ function setupEquityStatementSchema_(ss) {
       "EQ-STMT-DEC-2021",
       "Dec 2021: 8 M-Pesa deposits (33,750.00), 1 Cheque #000016 (40,000.00), 1 Inward clearing fee (60.00)"
     ];
-    eqSheet.appendRow(baselineRow);
+    appendRowAfterLastColA_(eqSheet, baselineRow);
   }
 
   // Format account number column (col 3) as text '@' and currency columns (cols 4, 5, 6, 7, 8) as '#,##0.00'
@@ -1584,8 +1584,7 @@ function setupEquityStatementSchema_(ss) {
 function getNamedColumnRange_(ss, sheetName, colLetter) {
   const s = ss.getSheetByName(sheetName);
   if (!s) return null;
-  const maxRows = Math.max(s.getMaxRows(), 100);
-  return s.getRange(colLetter + "2:" + colLetter + maxRows);
+  return s.getRange(colLetter + "2:" + colLetter);
 }
 
 /**
@@ -2054,7 +2053,7 @@ function setupLoansSchemaAndFormulas_(ss, nameToId, idToFullName) {
   let repSheet = ss.getSheetByName(SHEETS.LOAN_REPAYMENTS);
   if (!repSheet) {
     repSheet = ss.insertSheet(SHEETS.LOAN_REPAYMENTS);
-    repSheet.appendRow([
+    appendRowAfterLastColA_(repSheet, [
       "Payment ID",
       "Loan ID",
       "Payment Date",
@@ -2119,7 +2118,7 @@ function setupLoansSchemaAndFormulas_(ss, nameToId, idToFullName) {
         if (repCol["Status"] !== undefined) newRepRow[repCol["Status"]] = "Approved";
         if (repCol["Verified By"] !== undefined) newRepRow[repCol["Verified By"]] = "System Migration";
 
-        repSheet.appendRow(newRepRow);
+        appendRowAfterLastColA_(repSheet, newRepRow);
         loanApprovedPaid[loanId] = (loanApprovedPaid[loanId] || 0) + missingPaid;
       }
     });

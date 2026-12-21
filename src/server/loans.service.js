@@ -240,6 +240,26 @@ function getMemberActiveLoans(memberId, memberName) {
   }
 }
 
+/**
+ * Appends a row immediately after the last non-empty cell in Column A,
+ * avoiding Google Sheets' appendRow() jumping past pre-formatted/validated empty rows (e.g. row 1001).
+ */
+function appendRowAfterLastColA_(sheet, row) {
+  if (!sheet || !Array.isArray(row) || row.length === 0) return;
+  const maxRows = Math.max(1, sheet.getLastRow());
+  const colA = sheet.getRange(1, 1, maxRows, 1).getValues();
+  let lastNonEmpty = 0;
+  for (let i = colA.length - 1; i >= 0; i--) {
+    if (String(colA[i][0] || "").trim() !== "") {
+      lastNonEmpty = i + 1;
+      break;
+    }
+  }
+  const nextRow = lastNonEmpty + 1;
+  sheet.getRange(nextRow, 1, 1, row.length).setValues([row]);
+  return nextRow;
+}
+
 function processLoanPayment(data) {
   requirePermission_("loanPayment");
   if (!data || !data.borrower || !data.amount) {
@@ -364,7 +384,7 @@ function processLoanPayment(data) {
     let repSheet = ss.getSheetByName(SHEETS.LOAN_REPAYMENTS);
     if (!repSheet) {
       repSheet = ss.insertSheet(SHEETS.LOAN_REPAYMENTS);
-      repSheet.appendRow([
+      appendRowAfterLastColA_(repSheet, [
         "Payment ID",
         "Loan ID",
         "Payment Date",
@@ -409,7 +429,7 @@ function processLoanPayment(data) {
     if (repCol["Status"] !== undefined) repRow[repCol["Status"]] = initialStatus;
     if (repCol["Verified By"] !== undefined) repRow[repCol["Verified By"]] = verifiedBy;
 
-    repSheet.appendRow(repRow);
+    appendRowAfterLastColA_(repSheet, repRow);
   } catch (rErr) {
     console.error("LoanRepayments sub-ledger write error: " + rErr.message);
   }
@@ -440,7 +460,7 @@ function processLoanPayment(data) {
       if (cCol["Status"] !== undefined) nextRow[cCol["Status"]] = initialStatus;
       if (cCol["Verified By"] !== undefined) nextRow[cCol["Verified By"]] = verifiedBy;
 
-      cSheet.appendRow(nextRow);
+      appendRowAfterLastColA_(cSheet, nextRow);
     }
   } catch (cErr) {
     console.error("Contributions stream append error: " + cErr.message);
@@ -468,6 +488,11 @@ function processLoanPayment(data) {
     })
   );
 
+  if (typeof invalidateSheetContextCache_ === "function") {
+    invalidateSheetContextCache_(SHEETS.LOANS);
+    invalidateSheetContextCache_(SHEETS.LOAN_REPAYMENTS);
+    invalidateSheetContextCache_(SHEETS.CONTRIBUTIONS);
+  }
   clearDashboardCache_();
 
   let receiptResult = null;
@@ -763,6 +788,11 @@ function updateLoanRepaymentStatus(params) {
     })
   );
 
+  if (typeof invalidateSheetContextCache_ === "function") {
+    invalidateSheetContextCache_(SHEETS.LOANS);
+    invalidateSheetContextCache_(SHEETS.LOAN_REPAYMENTS);
+    invalidateSheetContextCache_(SHEETS.CONTRIBUTIONS);
+  }
   clearDashboardCache_();
 
   let receiptResult = null;
@@ -1290,7 +1320,7 @@ function submitLoanApplication(payload) {
     if (loanCol["Interest"] !== undefined) loanRow[loanCol["Interest"]] = interest;
     if (loanCol["Transaction Fee"] !== undefined) loanRow[loanCol["Transaction Fee"]] = fee;
     if (loanCol["Status"] !== undefined) loanRow[loanCol["Status"]] = "Pending Review";
-    loanSheet.appendRow(loanRow);
+    appendRowAfterLastColA_(loanSheet, loanRow);
 
     // 8. Atomic append to SHEETS.GUARANTORS (leaving Row 2 spill formula columns blank "")
     const gNameCol = gCol["Guarantor Name"] !== undefined
@@ -1311,7 +1341,7 @@ function submitLoanApplication(payload) {
       }
       if (gCol["Guaranteed Amount"] !== undefined) gRow[gCol["Guaranteed Amount"]] = amount;
       if (gStatusCol !== undefined) gRow[gStatusCol] = status;
-      gSheet.appendRow(gRow);
+      appendRowAfterLastColA_(gSheet, gRow);
     };
 
     if (validGuarantors.length === 0) {
@@ -1827,7 +1857,12 @@ function reviewLoanApplication(payload) {
       invalidateSheetContextCache_(SHEETS.LOANS);
     }
     if (typeof clearDashboardCache_ === "function") {
-      clearDashboardCache_();
+      if (typeof invalidateSheetContextCache_ === "function") {
+    invalidateSheetContextCache_(SHEETS.LOANS);
+    invalidateSheetContextCache_(SHEETS.LOAN_REPAYMENTS);
+    invalidateSheetContextCache_(SHEETS.CONTRIBUTIONS);
+  }
+  clearDashboardCache_();
     }
 
     return {
@@ -2047,7 +2082,12 @@ function authorizeLoanDisbursement(payload) {
       invalidateSheetContextCache_(SHEETS.GUARANTORS);
     }
     if (typeof clearDashboardCache_ === "function") {
-      clearDashboardCache_();
+      if (typeof invalidateSheetContextCache_ === "function") {
+    invalidateSheetContextCache_(SHEETS.LOANS);
+    invalidateSheetContextCache_(SHEETS.LOAN_REPAYMENTS);
+    invalidateSheetContextCache_(SHEETS.CONTRIBUTIONS);
+  }
+  clearDashboardCache_();
     }
 
     return {
@@ -2240,7 +2280,12 @@ function rejectLoanApplication(payload) {
       invalidateSheetContextCache_(SHEETS.GUARANTORS);
     }
     if (typeof clearDashboardCache_ === "function") {
-      clearDashboardCache_();
+      if (typeof invalidateSheetContextCache_ === "function") {
+    invalidateSheetContextCache_(SHEETS.LOANS);
+    invalidateSheetContextCache_(SHEETS.LOAN_REPAYMENTS);
+    invalidateSheetContextCache_(SHEETS.CONTRIBUTIONS);
+  }
+  clearDashboardCache_();
     }
 
     return {

@@ -10658,8 +10658,8 @@
     <nav id="mobile-bottom-bar"
       class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#090d16]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 px-1.5 py-1.5 flex items-center justify-around shadow-lg">
       
-      <!-- 1. Home / Overview Tab -->
-      <a data-mobile-page="home" href="javascript:void(0)" onclick="showPage('home')" class="mobile-tab">
+      <!-- 1. Home / Overview Tab (Staff-only) -->
+      <a data-mobile-page="home" data-mobile-role="staff" href="javascript:void(0)" onclick="showPage('home')" class="mobile-tab hidden" aria-hidden="true">
         <i class="fas fa-chart-pie"></i>
         <span>Overview</span>
       </a>
@@ -10676,8 +10676,14 @@
         <span>Ledger</span>
       </a>
 
-      <!-- 3b/4a. Loans Tab (Authenticated: Member & Staff) -->
-      <a data-mobile-page="loans" data-mobile-role="authenticated" href="javascript:void(0)" onclick="showPage('loans')" class="mobile-tab hidden" aria-hidden="true">
+      <!-- 3b. Member Contributions Tab (Member-only) -->
+      <a data-mobile-page="contributions" data-mobile-role="member" href="javascript:void(0)" onclick="showPage('contributions')" class="mobile-tab hidden" aria-hidden="true">
+        <i class="fas fa-hand-holding-usd"></i>
+        <span>Contribute</span>
+      </a>
+
+      <!-- 4a. Loans Tab (Staff-only) -->
+      <a data-mobile-page="loans" data-mobile-role="staff" href="javascript:void(0)" onclick="showPage('loans')" class="mobile-tab hidden" aria-hidden="true">
         <i class="fas fa-hand-holding-dollar"></i>
         <span>Loans</span>
       </a>
@@ -16297,13 +16303,57 @@
     }
   }
 
+  let paymentMemberDirectoryCache = null;
+  let paymentMemberDirectoryLoading = false;
+
+  function getPaymentAllocationMembers_() {
+    if (typeof currentMembers !== "undefined" && Array.isArray(currentMembers) && currentMembers.length > 0) {
+      return currentMembers.map(function (m) {
+        return { id: String(m.id || ""), name: String(m.name || "") };
+      });
+    }
+    if (Array.isArray(paymentMemberDirectoryCache)) {
+      return paymentMemberDirectoryCache;
+    }
+    return [];
+  }
+
+  function ensurePaymentMemberDirectoryLoaded_() {
+    if (typeof currentMembers !== "undefined" && Array.isArray(currentMembers) && currentMembers.length > 0) return;
+    if (Array.isArray(paymentMemberDirectoryCache) || paymentMemberDirectoryLoading) return;
+    if (typeof google === "undefined" || !google.script || !google.script.run) return;
+    paymentMemberDirectoryLoading = true;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        paymentMemberDirectoryLoading = false;
+        if (res && res.success && Array.isArray(res.members)) {
+          paymentMemberDirectoryCache = res.members.map(function (m) {
+            return { id: String(m.memberId || ""), name: String(m.fullName || m.memberId || "") };
+          });
+          document.querySelectorAll("#c-multi-allocations-list .c-alloc-member").forEach(function (sel) {
+            const prevVal = sel.value;
+            const opts = paymentMemberDirectoryCache.map(function (m) {
+              return '<option value="' + escapeHtmlAttr(m.id) + '" data-name="' + escapeHtmlAttr(m.name) + '">' + escapeHtml(m.name) + ' (' + escapeHtml(m.id) + ')</option>';
+            }).join("");
+            sel.innerHTML = '<option value="">-- Select Member --</option>' + opts;
+            if (prevVal) sel.value = prevVal;
+          });
+        }
+      })
+      .withFailureHandler(function () {
+        paymentMemberDirectoryLoading = false;
+      })
+      .getMemberDirectoryForPayment();
+  }
+
   function addMultiAllocationRow() {
     const listEl = document.getElementById("c-multi-allocations-list");
     if (!listEl) return;
     multiAllocRowCounter += 1;
     const rowId = "c-multi-row-" + multiAllocRowCounter;
 
-    const members = (typeof currentMembers !== "undefined" && Array.isArray(currentMembers)) ? currentMembers : [];
+    ensurePaymentMemberDirectoryLoaded_();
+    const members = getPaymentAllocationMembers_();
     const memberOptions = members.map(function (m) {
       const mId = String(m.id || "");
       const mName = String(m.name || "");

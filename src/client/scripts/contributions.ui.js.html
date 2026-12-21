@@ -1278,13 +1278,57 @@
     }
   }
 
+  let paymentMemberDirectoryCache = null;
+  let paymentMemberDirectoryLoading = false;
+
+  function getPaymentAllocationMembers_() {
+    if (typeof currentMembers !== "undefined" && Array.isArray(currentMembers) && currentMembers.length > 0) {
+      return currentMembers.map(function (m) {
+        return { id: String(m.id || ""), name: String(m.name || "") };
+      });
+    }
+    if (Array.isArray(paymentMemberDirectoryCache)) {
+      return paymentMemberDirectoryCache;
+    }
+    return [];
+  }
+
+  function ensurePaymentMemberDirectoryLoaded_() {
+    if (typeof currentMembers !== "undefined" && Array.isArray(currentMembers) && currentMembers.length > 0) return;
+    if (Array.isArray(paymentMemberDirectoryCache) || paymentMemberDirectoryLoading) return;
+    if (typeof google === "undefined" || !google.script || !google.script.run) return;
+    paymentMemberDirectoryLoading = true;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        paymentMemberDirectoryLoading = false;
+        if (res && res.success && Array.isArray(res.members)) {
+          paymentMemberDirectoryCache = res.members.map(function (m) {
+            return { id: String(m.memberId || ""), name: String(m.fullName || m.memberId || "") };
+          });
+          document.querySelectorAll("#c-multi-allocations-list .c-alloc-member").forEach(function (sel) {
+            const prevVal = sel.value;
+            const opts = paymentMemberDirectoryCache.map(function (m) {
+              return '<option value="' + escapeHtmlAttr(m.id) + '" data-name="' + escapeHtmlAttr(m.name) + '">' + escapeHtml(m.name) + ' (' + escapeHtml(m.id) + ')</option>';
+            }).join("");
+            sel.innerHTML = '<option value="">-- Select Member --</option>' + opts;
+            if (prevVal) sel.value = prevVal;
+          });
+        }
+      })
+      .withFailureHandler(function () {
+        paymentMemberDirectoryLoading = false;
+      })
+      .getMemberDirectoryForPayment();
+  }
+
   function addMultiAllocationRow() {
     const listEl = document.getElementById("c-multi-allocations-list");
     if (!listEl) return;
     multiAllocRowCounter += 1;
     const rowId = "c-multi-row-" + multiAllocRowCounter;
 
-    const members = (typeof currentMembers !== "undefined" && Array.isArray(currentMembers)) ? currentMembers : [];
+    ensurePaymentMemberDirectoryLoaded_();
+    const members = getPaymentAllocationMembers_();
     const memberOptions = members.map(function (m) {
       const mId = String(m.id || "");
       const mName = String(m.name || "");

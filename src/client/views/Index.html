@@ -1321,8 +1321,8 @@
     <nav id="mobile-bottom-bar"
       class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#090d16]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 px-1.5 py-1.5 flex items-center justify-around shadow-lg">
       
-      <!-- 1. Home / Overview Tab -->
-      <a data-mobile-page="home" href="javascript:void(0)" onclick="showPage('home')" class="mobile-tab">
+      <!-- 1. Home / Overview Tab (Staff-only) -->
+      <a data-mobile-page="home" data-mobile-role="staff" href="javascript:void(0)" onclick="showPage('home')" class="mobile-tab hidden" aria-hidden="true">
         <i class="fas fa-chart-pie"></i>
         <span>Overview</span>
       </a>
@@ -1339,8 +1339,14 @@
         <span>Ledger</span>
       </a>
 
-      <!-- 3b/4a. Loans Tab (Authenticated: Member & Staff) -->
-      <a data-mobile-page="loans" data-mobile-role="authenticated" href="javascript:void(0)" onclick="showPage('loans')" class="mobile-tab hidden" aria-hidden="true">
+      <!-- 3b. Member Contributions Tab (Member-only) -->
+      <a data-mobile-page="contributions" data-mobile-role="member" href="javascript:void(0)" onclick="showPage('contributions')" class="mobile-tab hidden" aria-hidden="true">
+        <i class="fas fa-hand-holding-usd"></i>
+        <span>Contribute</span>
+      </a>
+
+      <!-- 4a. Loans Tab (Staff-only) -->
+      <a data-mobile-page="loans" data-mobile-role="staff" href="javascript:void(0)" onclick="showPage('loans')" class="mobile-tab hidden" aria-hidden="true">
         <i class="fas fa-hand-holding-dollar"></i>
         <span>Loans</span>
       </a>

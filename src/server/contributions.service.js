@@ -125,7 +125,7 @@ function saveContribution(data) {
     newRow[col["Verified By"]] = verifiedBy;
   }
 
-  sheet.appendRow(newRow);
+  appendRowAfterLastColA_(sheet, newRow);
   var typeLabel = String(data.type || "Contribution");
   appendAuditLog_(
     "contribution.create",
@@ -143,6 +143,11 @@ function saveContribution(data) {
       verifiedBy: verifiedBy,
     })
   );
+  if (typeof invalidateSheetContextCache_ === "function") {
+    invalidateSheetContextCache_(SHEETS.LOANS);
+    invalidateSheetContextCache_(SHEETS.LOAN_REPAYMENTS);
+    invalidateSheetContextCache_(SHEETS.CONTRIBUTIONS);
+  }
   clearDashboardCache_();
 
   let receiptResult = null;
@@ -519,6 +524,11 @@ function recordMultiMemberContribution(payload) {
       })
     );
   }
+  if (typeof invalidateSheetContextCache_ === "function") {
+    invalidateSheetContextCache_(SHEETS.LOANS);
+    invalidateSheetContextCache_(SHEETS.LOAN_REPAYMENTS);
+    invalidateSheetContextCache_(SHEETS.CONTRIBUTIONS);
+  }
   clearDashboardCache_();
 
   return {
@@ -787,6 +797,11 @@ function updateContributionStatus(params) {
     })
   );
 
+  if (typeof invalidateSheetContextCache_ === "function") {
+    invalidateSheetContextCache_(SHEETS.LOANS);
+    invalidateSheetContextCache_(SHEETS.LOAN_REPAYMENTS);
+    invalidateSheetContextCache_(SHEETS.CONTRIBUTIONS);
+  }
   clearDashboardCache_();
 
   let receiptResult = null;

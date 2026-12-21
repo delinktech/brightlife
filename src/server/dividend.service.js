@@ -354,7 +354,7 @@ function executeDividendDistribution(data) {
         if (cCol["Status"] !== undefined) nextRow[cCol["Status"]] = "Approved";
         if (cCol["Verified By"] !== undefined) nextRow[cCol["Verified By"]] = session.email || "Treasurer";
 
-        cSheet.appendRow(nextRow);
+        appendRowAfterLastColA_(cSheet, nextRow);
         countSavingsCredits++;
         totalSavingsAmount += savings;
       }
@@ -419,7 +419,7 @@ function saveFundStatement(data) {
     const closing = Number(data.closing) || (opening + deposits + net - withdrawals);
     const ref = String(data.ref || "").trim();
 
-    fundSheet.appendRow([
+    appendRowAfterLastColA_(fundSheet, [
       date,
       fund,
       opening,

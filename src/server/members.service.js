@@ -307,7 +307,7 @@ function saveMember(data) {
         });
       }
     } else {
-      sheet.appendRow(rowData);
+      appendRowAfterLastColA_(sheet, rowData);
     }
 
     const action = isUpdate ? "member.update" : "member.create";
@@ -344,4 +344,40 @@ function parseDateInput_(val, tz) {
     return parsed;
   }
   return s;
+}
+
+/**
+ * Lightweight member directory for contribution payment allocation dropdowns.
+ * Guarded by `contributionsSubmit` so regular members can select who they are paying for
+ * without exposing PII (emails, phones, national IDs, or balances).
+ */
+function getMemberDirectoryForPayment() {
+  requirePermission_("contributionsSubmit");
+  const sheet = getRequiredSheet_(SHEETS.MEMBERS);
+  const values = sheet.getDataRange().getValues();
+  if (values.length <= 1) {
+    return { success: true, members: [] };
+  }
+
+  const headers = values[0];
+  const col = getHeaderMap_(headers);
+  requireHeaders_(col, ["Member ID", "First Name", "Last Name", "Status"], SHEETS.MEMBERS);
+
+  const members = [];
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    const memberId = String(row[col["Member ID"]] || "").trim();
+    if (!memberId) continue;
+    const status = String(row[col["Status"]] || "").trim().toLowerCase();
+    if (status && status !== "active") continue;
+
+    const first = String(row[col["First Name"]] || "").trim();
+    const middle = col["Middle Name"] !== undefined ? String(row[col["Middle Name"]] || "").trim() : "";
+    const last = String(row[col["Last Name"]] || "").trim();
+    const fullName = [first, middle, last].filter(Boolean).join(" ") || memberId;
+
+    members.push({ memberId: memberId, fullName: fullName });
+  }
+
+  return { success: true, members: members };
 }

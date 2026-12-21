@@ -168,11 +168,11 @@ function getOrCreateRolesSheet_() {
   if (sheet) return sheet;
 
   sheet = ss.insertSheet(SHEETS.ROLES);
-  sheet.appendRow(["Email", "Member", "Role", "Active", "Notes"]);
+  appendRowAfterLastColA_(sheet, ["Email", "Member", "Role", "Active", "Notes"]);
   sheet.setFrozenRows(1);
   var ownerEmail = String(Session.getEffectiveUser().getEmail() || "").trim();
   if (ownerEmail) {
-    sheet.appendRow([ownerEmail, "", "Admin", true, "Owner Admin"]);
+    appendRowAfterLastColA_(sheet, [ownerEmail, "", "Admin", true, "Owner Admin"]);
   }
   return sheet;
 }
@@ -688,7 +688,7 @@ function saveUserRole(data) {
     if (roleCol !== undefined) newRow[roleCol] = roleLabel;
     if (activeCol !== undefined) newRow[activeCol] = activeVal;
     if (notesCol !== undefined) newRow[notesCol] = notesVal;
-    sheet.appendRow(newRow);
+    appendRowAfterLastColA_(sheet, newRow);
   }
 
   appendAuditLog_(
